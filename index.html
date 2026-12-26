@@ -177,14 +177,9 @@ function desenhar() {
   }
   ctx.fillStyle = '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
   const sombra = (x,y) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(x+s*.62, y+s*.8, s*.3, s*.13, 0, 0, 7); ctx.fill(); };
-  const bola = (x,y,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); };
-  for (const e of estatuas) {
-    const x = e.x*s, y = e.y*s; sombra(x,y);
-    ctx.fillStyle = '#9a9a96'; ctx.fillRect(x+s*.3, y+s*.4, s*.4, s*.42);
-    bola(x+s*.5, y+s*.3, s*.18, '#b8b8b2');
-    bola(x+s*.43, y+s*.28, s*.035, '#d11'); bola(x+s*.57, y+s*.28, s*.035, '#d11');
-  }
-  sombra(px*s, py*s); explorador(px*s, py*s, s);
+  const figuras = estatuas.map(e => [e.y, () => { sombra(e.x*s, e.y*s); anjo(e.x*s, e.y*s, s); }]);
+  figuras.push([py, () => { sombra(px*s, py*s); explorador(px*s, py*s, s); }]);
+  figuras.sort((a,b) => a[0]-b[0]).forEach(f => f[1]());
   ctx.restore();
   const luz = ctx.createRadialGradient(W/2,H/2,s*.5, W/2,H/2,s*CFG.raioLuz);
   luz.addColorStop(0,'#0000'); luz.addColorStop(.6,'#0008'); luz.addColorStop(1,'#000');
@@ -210,6 +205,35 @@ function explorador(x, y, s) {
   ret(-.13, -.33, .26, .03, '#4a3420');
   ret(.08, -.01, .18, .07, '#c4552d'); disco(.27, .03, .045, '#f0c29a');     // braço
   disco(.34, .09, .12, '#ffd9664d'); ret(.3, .05, .08, .1, '#ffd966');       // lanterna
+  ctx.restore();
+}
+
+// Anjo de cemitério em miniatura (coordenadas em casas, centro em 0,0)
+function anjo(x, y, s) {
+  ctx.save();
+  ctx.translate(x+s*.5, y+s*.5); ctx.scale(s*1.1, s*1.1); ctx.translate(0, -.04);
+  const pedra = ctx.createLinearGradient(-.3, 0, .3, 0);
+  pedra.addColorStop(0, '#f1efe8'); pedra.addColorStop(.55, '#c6c3bb'); pedra.addColorStop(1, '#77756f');
+  const forma = (d, c) => { const f = new Path2D(d); ctx.fillStyle = c; ctx.fill(f); ctx.strokeStyle = '#56544f'; ctx.lineWidth = .012; ctx.stroke(f); };
+  const linha = (d, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.stroke(new Path2D(d)); };
+
+  forma('M-.22 .34H.22L.25 .45H-.25Z', '#5d5b57');                        // pedestal
+  for (const lado of [-1, 1]) {                                          // asas
+    ctx.save(); ctx.scale(lado, 1);
+    forma('M.07 -.27C.14 -.55 .34 -.62 .37 -.4C.42 -.14 .37 .12 .31 .27C.26 .17 .22 .19 .2 .09C.15 .1 .14 -.02 .09 -.07Z', pedra);
+    linha('M.15 -.3Q.31 -.4 .33 -.2M.16 -.18Q.3 -.24 .32 -.03M.18 -.05Q.27 -.08 .31 .1', '#8d8a83', .014);
+    ctx.restore();
+  }
+  forma('M-.11 -.25Q0 -.31 .11 -.25L.09 -.06Q.07 .06 .13 .2Q.17 .31 .23 .36Q.08 .41 -.04 .37Q-.13 .41 -.2 .36Q-.09 .25 -.09 .08Q-.08 -.04 -.09 -.1Z', pedra); // vestido
+  linha('M-.03 -.04Q-.07 .16 -.11 .35M.03 .02Q.01 .18 .06 .36M.06 .1Q.09 .26 .16 .35', '#8d8a83', .014);
+  linha('M.19 -.14V.36', '#aaa79f', .026); linha('M.15 .36H.23', '#aaa79f', .03); // haste
+  linha('M.1 -.21L.12 -.08L.19 -.09', '#d9d6ce', .05);
+  linha('M-.1 -.21L-.12 -.09L.05 -.14L-.01 -.25', '#56544f', .066);       // braço sobre o peito
+  linha('M-.1 -.21L-.12 -.09L.05 -.14L-.01 -.25', '#e4e1d9', .046);
+  for (const [cx,cy,r] of [[0,-.405,.082],[-.068,-.37,.045],[.068,-.37,.045],[-.078,-.32,.036],[.078,-.32,.036]])
+    forma(`M${cx-r} ${cy}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`, '#b9b6ae'); // cachos
+  forma('M-.055 -.355a.055 .068 0 1 0 .11 0a.055 .068 0 1 0 -.11 0', '#e9e6de'); // rosto
+  linha('M-.032 -.355h.018M.014 -.355h.018', '#4a4844', .014);             // olhos baixos
   ctx.restore();
 }
 
