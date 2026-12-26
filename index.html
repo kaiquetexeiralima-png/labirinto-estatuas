@@ -2,9 +2,11 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; img-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone.png">
 <title>Labirinto das Estátuas</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif;color:#ddd}
@@ -50,6 +52,7 @@ const CFG = {
   raioMinimo: 1.6,     // raio da luz sem bateria
   raioLuz: 3.5,        // em casas
   tamanhoInicial: 9,   // labirinto NxN (ímpar)
+  passosRapido: 6,     // anjo vermelho, a partir da fase 2
   passosEstatua: 4,    // máximo de casas que cada estátua anda por apagão
 };
 const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
@@ -85,9 +88,9 @@ function distancias(g, x, y) {
 }
 
 // Cada estátua anda em direção ao jogador; ao alcance dele, sempre vai direto
-function moverEstatuas(g, estatuas, px, py, passos) {
+function moverEstatuas(g, estatuas, px, py, passos, quais = estatuas) {
   const d = distancias(g, px, py);
-  for (const e of estatuas) {
+  for (const e of quais) {
     for (let i=0; i<passos; i++) {
       let op = DIRS.map(([dx,dy]) => [e.x+dx, e.y+dy])
         .filter(([a,b]) => !g[b][a] && !estatuas.some(o => o.x===a && o.y===b));
@@ -155,7 +158,7 @@ const cv = document.getElementById('c');
 let ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash'), botaoPausa = document.getElementById('pausa');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
-let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chaves = [], pilhas = [], bateria = 1, batida = 0;
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chaves = [], pilhas = [], bateria = 1, batida = 0, portais = [], tempo = 0;
 
 function novaFase() {
   n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
@@ -166,6 +169,8 @@ function novaFase() {
   estatuas = [];
   for (let i=0; i<Math.min(1+fase, 8) && livres.length; i++)
     estatuas.push(livres.splice(Math.random()*livres.length|0, 1)[0]);
+  if (fase >= 2 && estatuas[0]) estatuas[0].tipo = 'rapido';
+  if (fase >= 3 && estatuas[1]) estatuas[1].tipo = 'emboscada';
   // 3 chaves bem espalhadas: longe do início, da saída e umas das outras
   const vagas = [];
   g.forEach((l,y) => l.forEach((v,x) => { if (!v) vagas.push({x,y}); }));
@@ -181,7 +186,7 @@ function novaFase() {
     return lista;
   };
   chaves = espalhar(3); pilhas = espalhar(2 + (n-9)/4 | 0);
-  bateria = 1; batida = 0;
+  bateria = 1; batida = 0; portais = espalhar(2); tempo = 0;
   relogio = CFG.intervalo; escuro = 0; dir = origem = null;
   apertado = false; flashes = 1; congelado = 0;
 }
@@ -195,7 +200,7 @@ function mostrar(titulo, texto, botao) {
 
 function telaInicial() {
   mostrar('LABIRINTO<br>DAS ESTÁTUAS',
-    `Arraste o dedo para andar e pegue as 3 chaves para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.`,
+    `Arraste o dedo para andar e pegue as 3 chaves para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.<br>Portais azuis levam um ao outro. Anjo vermelho é rápido; o roxo guarda a saída.`,
     'Iniciar');
   msg.className = 'inicio';
   if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
@@ -224,6 +229,17 @@ function maisPerto() {
   return Math.min(...estatuas.map(e => d[e.y][e.x]));
 }
 
+// o de emboscada só persegue de perto; de longe vai guardar a saída
+function moverAnjos(volta) {
+  const jogador = distancias(g, p.tx, p.ty), saida = distancias(g, n-2, n-2);
+  for (const e of estatuas) {
+    if (volta >= (e.tipo === 'rapido' ? CFG.passosRapido : CFG.passosEstatua)) continue;
+    const guarda = e.tipo === 'emboscada' && jogador[e.y][e.x] > 5;
+    if (!guarda) moverEstatuas(g, estatuas, p.tx, p.ty, 1, [e]);
+    else if (saida[e.y][e.x] > 2) moverEstatuas(g, estatuas, n-2, n-2, 1, [e]);
+  }
+}
+
 function pausar() {
   if (estado !== 'jogando') return;
   estado = 'pausa'; dir = origem = null; audio?.suspend();
@@ -231,13 +247,17 @@ function pausar() {
   msg.querySelector('button').onclick = () => { estado = 'jogando'; msg.style.display = 'none'; };
 }
 
+const relogioTexto = t => `${t/60|0}:${String(t%60|0).padStart(2,'0')}`;
+const recorde = f => { try { return +localStorage.getItem('recorde'+f) || 0; } catch { return 0; } };
+
 function atualizar(dt) {
+  tempo += dt;
   if (congelado > 0) congelado -= dt;
   else if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
   else if ((relogio -= dt) <= 0) {
     escuro = CFG.apagao; relogio = CFG.intervalo;
     somInterruptor();
-    passos = CFG.passosEstatua; proximo = 0;
+    passos = CFG.passosRapido; proximo = 0;
     navigator.vibrate?.([80,60,200]);
   }
   if (escuro <= 0 && congelado <= 0) bateria = Math.max(0, bateria - dt / CFG.duracaoBateria);
@@ -249,16 +269,20 @@ function atualizar(dt) {
   const pilha = pilhas.findIndex(c => c.x === p.x && c.y === p.y);
   if (pilha >= 0) { pilhas.splice(pilha, 1); bateria = 1; somChave(1); }
   if (escuro > 0 && passos > 0 && (proximo -= dt) <= 0) {
-    moverEstatuas(g, estatuas, p.tx, p.ty, 1);
-    somPedra(maisPerto(), CFG.apagao / CFG.passosEstatua);
-    passos--; proximo = CFG.apagao / CFG.passosEstatua;
+    moverAnjos(CFG.passosRapido - passos);
+    somPedra(maisPerto(), CFG.apagao / CFG.passosRapido);
+    passos--; proximo = CFG.apagao / CFG.passosRapido;
   }
   if (p.x === p.tx && p.y === p.ty) {
     if (dir && !g[p.y+dir[1]][p.x+dir[0]]) { p.tx = p.x+dir[0]; p.ty = p.y+dir[1]; p.t = 0; ruido(0, .07, 'lowpass', 500, .35); }
   }
   if (p.x !== p.tx || p.y !== p.ty) {
     p.t += dt * CFG.velocidade * (apertado ? CFG.lentidaoAperto : 1);
-    if (p.t >= 1) { p.x = p.tx; p.y = p.ty; p.t = 0; }
+    if (p.t >= 1) { p.x = p.tx; p.y = p.ty; p.t = 0;
+      // teleporta só na chegada, para não ir e voltar sem parar
+      const i = portais.findIndex(c => c.x === p.x && c.y === p.y);
+      if (i >= 0) { const d = portais[1-i]; p = {x:d.x, y:d.y, tx:d.x, ty:d.y, t:0}; ruido(0, .35, 'bandpass', 1200, .7); }
+ }
   }
   const [px,py] = posicao();
   apertado = false;
@@ -279,9 +303,13 @@ function atualizar(dt) {
     chaves = chaves.filter(c => c.x !== p.x || c.y !== p.y);
     somChave(chaves.length ? 1 : 2);
   } else if (!chaves.length && p.x === n-2 && p.y === n-2) {
-    estado = 'fim'; fase++;
+    estado = 'fim';
+    const antigo = recorde(fase), novo = !antigo || tempo < antigo;
+    if (novo) try { localStorage.setItem('recorde'+fase, tempo); } catch {}
+    const resumo = `Fase ${fase} em ${relogioTexto(tempo)}. ${novo ? 'Novo recorde!' : 'Recorde: ' + relogioTexto(antigo)}`;
+    fase++;
     try { localStorage.setItem('fase', fase); } catch {}
-    mostrar('Você escapou!', `Próxima: fase ${fase}.`, 'Continuar');
+    mostrar('Você escapou!', `${resumo}<br>Próxima: fase ${fase}.`, 'Continuar');
   }
 }
 
@@ -302,6 +330,11 @@ function desenhar() {
   }
   ctx.fillStyle = chaves.length ? '#8c2f2f' : '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
   if (chaves.length) { ctx.fillStyle = '#1b0b0b'; ctx.beginPath(); ctx.arc((n-1.5)*s, (n-1.55)*s, s*.09, 0, 7); ctx.fill(); ctx.fillRect((n-1.54)*s, (n-1.55)*s, s*.08, s*.22); }
+  for (const c of portais) {
+    ctx.save(); ctx.strokeStyle = ctx.shadowColor = '#39c8ff'; ctx.shadowBlur = 14; ctx.lineWidth = s*.07;
+    for (const r of [.34, .18]) { ctx.beginPath(); ctx.ellipse((c.x+.5)*s, (c.y+.5)*s, s*r, s*r*1.15, 0, 0, 7); ctx.stroke(); }
+    ctx.restore();
+  }
   for (const c of pilhas) {
     ctx.save(); ctx.translate((c.x+.5)*s, (c.y+.5)*s); ctx.scale(s, s); ctx.shadowColor = '#5cff9d'; ctx.shadowBlur = 10;
     ctx.fillStyle = '#d8d8d8'; ctx.fillRect(-.05, -.24, .1, .06);
@@ -316,7 +349,7 @@ function desenhar() {
     ctx.restore();
   }
   const sombra = (x,y) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(x+s*.62, y+s*.8, s*.3, s*.13, 0, 0, 7); ctx.fill(); };
-  const figuras = estatuas.map(e => [e.y, () => { sombra(e.x*s, e.y*s); anjo(e.x*s, e.y*s, s); }]);
+  const figuras = estatuas.map(e => [e.y, () => { sombra(e.x*s, e.y*s); if (e.tipo) aura((e.x+.5)*s, (e.y+.8)*s, s, e.tipo === 'rapido' ? '#ff3b30' : '#9b5cff'); anjo(e.x*s, e.y*s, s); }]);
   figuras.push([py, () => { sombra(px*s, py*s); explorador(px*s, py*s, s); }]);
   figuras.sort((a,b) => a[0]-b[0]).forEach(f => f[1]());
   ctx.restore();
@@ -410,6 +443,11 @@ function somSusto() {
   ruido(0, .9, 'bandpass', 1400, 1); ruido(0, .9, 'lowpass', 200, 1); ruido(.08, .5, 'highpass', 3000, .7);
 }
 
+function aura(x, y, s, cor) {
+  ctx.save(); ctx.strokeStyle = ctx.shadowColor = cor; ctx.shadowBlur = 14; ctx.lineWidth = s*.06;
+  ctx.beginPath(); ctx.ellipse(x, y, s*.42, s*.18, 0, 0, 7); ctx.stroke(); ctx.restore();
+}
+
 function redimensionar() {
   const r = devicePixelRatio || 1;
   cv.width = innerWidth*r; cv.height = innerHeight*r;
@@ -442,13 +480,14 @@ requestAnimationFrame(function quadro(agora) {
   const dt = Math.min((agora-antes)/1000, .05); antes = agora;
   if (estado === 'jogando') atualizar(dt);
   desenhar();
-  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · chaves ${3-chaves.length}/3 · apagão em ${Math.ceil(relogio)}s\nLanterna ${'▮'.repeat(Math.ceil(bateria*5)).padEnd(5,'▯')}`;
+  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · chaves ${3-chaves.length}/3 · apagão em ${Math.ceil(relogio)}s\nLanterna ${'▮'.repeat(Math.ceil(bateria*5)).padEnd(5,'▯')} · ${relogioTexto(tempo)}`;
   botaoFlash.hidden = estado !== 'jogando';
   botaoFlash.disabled = !flashes;
   botaoPausa.hidden = estado !== 'jogando';
   requestAnimationFrame(quadro);
 });
 telaInicial();
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

@@ -14,10 +14,10 @@ Uma etapa por vez; só avança depois de testar no celular.
 - [x] Bateria da lanterna que encolhe a luz, com pilhas no mapa
 
 ## Etapa 3: progresso
-- [ ] Tempo e recorde por fase
-- [ ] Anjo rápido e anjo de emboscada na saída
-- [ ] Portais
-- [ ] Funcionar sem internet, como app
+- [x] Tempo e recorde por fase
+- [x] Anjo rápido e anjo de emboscada na saída
+- [x] Portais
+- [x] Funcionar sem internet, como app
 
 ## Depois das etapas
 - Janelas (2 a 4 por fase) que só o jogador atravessa, em cerca de 1,5 s
