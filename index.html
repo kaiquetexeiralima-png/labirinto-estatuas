@@ -48,9 +48,9 @@ const CFG = {
   custoAperto: 1,      // segundos de luz perdidos ao se espremer por uma estátua
   lentidaoAperto: .35, // fração da velocidade enquanto espremido
   duracaoFlash: 3,     // segundos com estátuas congeladas (1 flash por fase)
-  duracaoBateria: 45,  // segundos de luz até a lanterna chegar ao mínimo
+  apagoesBateria: 8,   // apagões até a lanterna chegar ao mínimo
   raioMinimo: 1.6,     // raio da luz sem bateria
-  raioLuz: 3.5,        // em casas
+  raioLuz: 5.5,        // raio com bateria cheia, em casas
   tamanhoInicial: 9,   // labirinto NxN (ímpar)
   passosRapido: 6,     // anjo vermelho, a partir da fase 2
   passosEstatua: 4,    // máximo de casas que cada estátua anda por apagão
@@ -158,7 +158,7 @@ const cv = document.getElementById('c');
 let ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash'), botaoPausa = document.getElementById('pausa');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
-let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chaves = [], pilhas = [], bateria = 1, batida = 0, tempo = 0;
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chave = null, pilhas = [], bateria = 1, batida = 0, tempo = 0;
 
 function novaFase() {
   n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
@@ -171,7 +171,7 @@ function novaFase() {
     estatuas.push(livres.splice(Math.random()*livres.length|0, 1)[0]);
   if (fase >= 2 && estatuas[0]) estatuas[0].tipo = 'rapido';
   if (fase >= 3 && estatuas[1]) estatuas[1].tipo = 'emboscada';
-  // 3 chaves bem espalhadas: longe do início, da saída e umas das outras
+  // chave e pilhas espalhadas: longe do início, da saída e umas das outras
   const vagas = [];
   g.forEach((l,y) => l.forEach((v,x) => { if (!v) vagas.push({x,y}); }));
   const pontos = [{x:1,y:1}, {x:n-2,y:n-2}];
@@ -185,7 +185,7 @@ function novaFase() {
     }
     return lista;
   };
-  chaves = espalhar(3); pilhas = espalhar(2 + (n-9)/4 | 0);
+  chave = espalhar(1)[0]; pilhas = espalhar(2 + (n-9)/4 | 0);
   bateria = 1; batida = 0; tempo = 0;
   relogio = CFG.intervalo; escuro = 0; dir = origem = null;
   apertado = false; flashes = 1; congelado = 0;
@@ -200,7 +200,7 @@ function mostrar(titulo, texto, botao) {
 
 function telaInicial() {
   mostrar('LABIRINTO<br>DAS ESTÁTUAS',
-    `Arraste o dedo para andar e pegue as 3 chaves para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.<br>Anjo vermelho é rápido; o roxo guarda a saída.`,
+    `Arraste o dedo para andar e ache a chave para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... elas vêm atrás de você e a lanterna enfraquece. Pilhas recarregam.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.<br>Anjo vermelho é rápido; o roxo guarda a saída.`,
     'Iniciar');
   msg.className = 'inicio';
   if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
@@ -256,11 +256,11 @@ function atualizar(dt) {
   else if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
   else if ((relogio -= dt) <= 0) {
     escuro = CFG.apagao; relogio = CFG.intervalo;
+    bateria = Math.max(0, bateria - 1/CFG.apagoesBateria);
     somInterruptor();
     passos = CFG.passosRapido; proximo = 0;
     navigator.vibrate?.([80,60,200]);
   }
-  if (escuro <= 0 && congelado <= 0) bateria = Math.max(0, bateria - dt / CFG.duracaoBateria);
   if ((batida -= dt) <= 0) {
     const d = maisPerto();
     if (d <= 8) somCoracao();
@@ -296,10 +296,9 @@ function atualizar(dt) {
     mostrar('VOCÊ FOI PEGO!', `Você chegou à fase ${fase}.`, 'Tentar de novo');
     msg.prepend(monstro()); msg.className = 'pego';
     somSusto(); navigator.vibrate?.(400);
-  } else if (chaves.some(c => c.x === p.x && c.y === p.y)) {
-    chaves = chaves.filter(c => c.x !== p.x || c.y !== p.y);
-    somChave(chaves.length ? 1 : 2);
-  } else if (!chaves.length && p.x === n-2 && p.y === n-2) {
+  } else if (chave && chave.x === p.x && chave.y === p.y) {
+    chave = null; somChave(2);
+  } else if (!chave && p.x === n-2 && p.y === n-2) {
     estado = 'fim';
     const antigo = recorde(fase), novo = !antigo || tempo < antigo;
     if (novo) try { localStorage.setItem('recorde'+fase, tempo); } catch {}
@@ -312,63 +311,266 @@ function atualizar(dt) {
 
 const posicao = () => [p.x+(p.tx-p.x)*p.t, p.y+(p.ty-p.y)*p.t];
 
-function desenhar() {
-  const W = innerWidth, H = innerHeight, s = Math.min(W,H)/9;
-  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
-  if (!g || escuro > 0) return;
-  const [px,py] = posicao();
-  ctx.save();
-  ctx.translate(W/2 - (px+.5)*s, H/2 - (py+.5)*s);
-  for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
-    ctx.fillStyle = g[y][x] ? '#5a5468' : (x+y)%2 ? '#2b2833' : '#2f2c38';
-    ctx.fillRect(x*s, y*s, s+1, s+1);
-    if (g[y][x]) { ctx.fillStyle = '#7b748c'; ctx.fillRect(x*s, y*s, s+1, s*.18); }
-    else if (g[y-1][x]) { ctx.fillStyle = '#0007'; ctx.fillRect(x*s, y*s, s+1, s*.25); }
+// Texturas desenhadas uma vez por tamanho de tela
+let sprites = {};
+function folha(w, h, t, f) {
+  const c = document.createElement('canvas'), k = c.getContext('2d');
+  c.width = Math.ceil(w*t); c.height = Math.ceil(h*t); k.scale(t, t); f(k);
+  return c;
+}
+const sorte = (a, b) => a + Math.random()*(b-a);
+function grao(k, w, h, q) {
+  for (let i=0; i<q; i++) {
+    k.fillStyle = Math.random() < .5 ? '#ffffff12' : '#00000026';
+    k.fillRect(Math.random()*w, Math.random()*h, sorte(.01,.04), sorte(.01,.03));
   }
-  ctx.fillStyle = chaves.length ? '#8c2f2f' : '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
-  if (chaves.length) { ctx.fillStyle = '#1b0b0b'; ctx.beginPath(); ctx.arc((n-1.5)*s, (n-1.55)*s, s*.09, 0, 7); ctx.fill(); ctx.fillRect((n-1.54)*s, (n-1.55)*s, s*.08, s*.22); }
-  for (const c of pilhas) {
-    ctx.save(); ctx.translate((c.x+.5)*s, (c.y+.5)*s); ctx.scale(s, s); ctx.shadowColor = '#5cff9d'; ctx.shadowBlur = 10;
-    ctx.fillStyle = '#d8d8d8'; ctx.fillRect(-.05, -.24, .1, .06);
-    ctx.fillStyle = '#2fbf6b'; ctx.fillRect(-.12, -.19, .24, .42);
-    ctx.fillStyle = '#eafff2'; ctx.fillRect(-.07, -.01, .14, .04); ctx.fillRect(-.02, -.06, .04, .14);
-    ctx.restore();
+}
+function musgo(k, x, y, w, h, q) {
+  for (let i=0; i<q; i++) {
+    k.fillStyle = `hsla(${sorte(85,125)},35%,${sorte(20,32)}%,.55)`;
+    k.beginPath(); k.arc(x+Math.random()*w, y+Math.random()*h, sorte(.01,.035), 0, 7); k.fill();
   }
-  for (const c of chaves) {
-    ctx.save(); ctx.translate((c.x+.5)*s, (c.y+.5)*s); ctx.scale(s, s); ctx.rotate(-.6);
-    ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 12; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = .08;
-    ctx.stroke(new Path2D('M-.06 0a.11 .11 0 1 1 -.22 0a.11 .11 0 1 1 .22 0M-.06 0H.28M.18 0V.13M.27 0V.1'));
-    ctx.restore();
+}
+function rachadura(k, x, y) {
+  k.strokeStyle = '#0009'; k.lineWidth = .014; k.beginPath(); k.moveTo(x, y);
+  for (let i=0; i<5; i++) k.lineTo(x += sorte(.02,.13), y += sorte(-.06,.12));
+  k.stroke();
+}
+function topo(k) {
+  k.fillStyle = '#2f2c38'; k.fillRect(0,0,1,1);
+  for (const [x,y,w,h] of [[0,0,.55,.5],[.55,0,.45,.5],[0,.5,.35,.5],[.35,.5,.65,.5]]) {
+    k.fillStyle = `hsl(255,10%,${sorte(20,25)}%)`; k.fillRect(x+.012, y+.012, w-.024, h-.024);
   }
-  const sombra = (x,y) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(x+s*.62, y+s*.8, s*.3, s*.13, 0, 0, 7); ctx.fill(); };
-  const figuras = estatuas.map(e => [e.y, () => { sombra(e.x*s, e.y*s); if (e.tipo) aura((e.x+.5)*s, (e.y+.8)*s, s, e.tipo === 'rapido' ? '#ff3b30' : '#9b5cff'); anjo(e.x*s, e.y*s, s); }]);
-  figuras.push([py, () => { sombra(px*s, py*s); explorador(px*s, py*s, s); }]);
-  figuras.sort((a,b) => a[0]-b[0]).forEach(f => f[1]());
-  ctx.restore();
-  const luz = ctx.createRadialGradient(W/2,H/2,s*.5, W/2,H/2,s*(CFG.raioMinimo + (CFG.raioLuz-CFG.raioMinimo)*bateria));
-  luz.addColorStop(0,'#0000'); luz.addColorStop(.6,'#0008'); luz.addColorStop(1,'#000');
-  ctx.fillStyle = luz; if (congelado <= 0) ctx.fillRect(0,0,W,H);
+  grao(k, 1, 1, 90);
+}
+function criarSprites(t) {
+  const quatro = f => [0,1,2,3].map(i => folha(1, 1, t, k => f(k, i)));
+  const piso = quatro((k, i) => {
+    k.fillStyle = '#211e1f'; k.fillRect(0,0,1,1);
+    const c = sorte(.4,.6);
+    for (const [x,y,w,h] of [[0,0,c,.5],[c,0,1-c,.5],[0,.5,1-c,.5],[1-c,.5,c,.5]]) {
+      k.fillStyle = `hsl(${sorte(25,45)},8%,${sorte(27,34)}%)`; k.fillRect(x+.012, y+.012, w-.024, h-.024);
+      k.fillStyle = '#ffffff14'; k.fillRect(x+.012, y+.012, w-.024, .018);
+    }
+    grao(k, 1, 1, 130);
+    if (i === 2) rachadura(k, .15, .3);
+    if (i === 3) musgo(k, 0, .55, .4, .45, 40);
+  });
+  const frente = quatro((k, i) => {
+    topo(k);
+    k.fillStyle = '#17141a'; k.fillRect(0,.42,1,.58);
+    for (let l=0; l<4; l++) for (let j=-1; j<3; j++) {
+      const x = j*.4 + (l%2)*.2, y = .43 + l*.142;
+      k.fillStyle = `hsl(${sorte(245,285)},9%,${sorte(36,48)}%)`; k.fillRect(x+.01, y+.008, .38, .126);
+      k.fillStyle = '#ffffff1f'; k.fillRect(x+.01, y+.008, .38, .018);
+      k.fillStyle = '#0000003a'; k.fillRect(x+.01, y+.11, .38, .024);
+    }
+    k.fillStyle = '#8f889e'; k.fillRect(0,.4,1,.03);
+    grao(k, 1, 1, 130);
+    if (i === 1) musgo(k, .5, .78, .5, .2, 45);
+    if (i === 2) rachadura(k, .2, .5);
+  });
+  const degrade = (x, y) => folha(1, 1, t, k => {
+    const d = k.createLinearGradient(0, 0, x, y);
+    d.addColorStop(0, '#000a'); d.addColorStop(1, '#0000'); k.fillStyle = d; k.fillRect(0,0,1,1);
+  });
+  const estatua = cor => folha(1.6, 1.6, t, k => {
+    const tela = ctx; ctx = k; anjo(.175, .25, 1.25); ctx = tela;
+    k.globalCompositeOperation = 'source-atop';
+    const d = k.createLinearGradient(.35, .2, 1.3, 1.4);
+    d.addColorStop(0, '#fff2'); d.addColorStop(.45, '#0000'); d.addColorStop(1, '#0009');
+    k.fillStyle = d; k.fillRect(0,0,1.6,1.6);
+    if (cor) { k.fillStyle = cor; k.fillRect(0,0,1.6,1.6); }
+    grao(k, 1.6, 1.6, 500); musgo(k, .45, 1.2, .7, .25, 40); rachadura(k, .72, .85);
+  });
+  return {t, piso, frente, topo: quatro(topo), aoTopo: degrade(0, .4), aoLado: degrade(.22, 0),
+    comum: estatua(), rapido: estatua('#e0201855'), emboscada: estatua('#7a35ff50')};
 }
 
-// Explorador com chapéu, mochila e lanterna
+// Distância até onde a luz chega: entra na primeira parede e para
+function alcance(ox, oy, a, max) {
+  const dx = Math.cos(a), dy = Math.sin(a), ax = Math.abs(1/dx), ay = Math.abs(1/dy);
+  let x = Math.floor(ox), y = Math.floor(oy), t = 0, parede = false;
+  let tx = (dx > 0 ? x+1-ox : ox-x)*ax, ty = (dy > 0 ? y+1-oy : oy-y)*ay;
+  while (t < max) {
+    if (tx < ty) { t = tx; tx += ax; x += Math.sign(dx); } else { t = ty; ty += ay; y += Math.sign(dy); }
+    if (parede) return Math.min(t, max);
+    parede = !!(g[y]?.[x] ?? 1);
+  }
+  return max;
+}
+
+// Quanto a lanterna ilumina uma estátua (0 a 1): parte visível x distância
+function luzEm(e, px, py, raio) {
+  const d = Math.hypot(e.x-px, e.y-py);
+  const vistos = [[0,0],[.4,0],[-.4,0],[0,.4],[0,-.4]].filter(([a,b]) => {
+    const dx = e.x+a-px, dy = e.y+b-py;
+    return alcance(px+.5, py+.5, Math.atan2(dy, dx) + 1e-4, raio) >= Math.min(raio, Math.hypot(dx, dy)) - .01;
+  }).length/5;
+  return vistos * Math.max(0, d < raio/2 ? 1 - .56*d/raio : 1.44*(1 - d/raio));
+}
+
+// Escuridão em baixa resolução: ao ampliar, as bordas da sombra ficam suaves
+const mapaLuz = document.createElement('canvas'), lz = mapaLuz.getContext('2d');
+function escuridao(W, H, s, px, py, raio) {
+  const k = 14, w = Math.ceil(W/s*k), h = Math.ceil(H/s*k), cx = w/2, cy = h/2;
+  if (mapaLuz.width !== w || mapaLuz.height !== h) { mapaLuz.width = w; mapaLuz.height = h; }
+  lz.globalCompositeOperation = 'copy'; lz.fillStyle = '#000'; lz.fillRect(0,0,w,h);
+  lz.globalCompositeOperation = 'destination-out';
+  const foco = (x, y, r, forca) => {
+    const d = lz.createRadialGradient(x, y, 0, x, y, r*k);
+    d.addColorStop(0, `rgba(0,0,0,${forca})`); d.addColorStop(.5, `rgba(0,0,0,${forca*.72})`); d.addColorStop(1, 'rgba(0,0,0,0)');
+    lz.fillStyle = d;
+  };
+  foco(cx, cy, raio, 1);
+  lz.beginPath();
+  for (let i=0; i<360; i++) {
+    const a = i*Math.PI/180 + .001, r = alcance(px+.5, py+.5, a, raio)*k;
+    lz.lineTo(cx + Math.cos(a)*r, cy + Math.sin(a)*r);
+  }
+  lz.fill();
+  foco(cx, cy, 1.5, .35); lz.fillRect(0,0,w,h);
+  if (chave) { foco(cx + (chave.x-px)*k, cy + (chave.y-py)*k, .8, .6); lz.fillRect(0,0,w,h); }
+  lz.globalCompositeOperation = 'source-over';
+  for (const e of estatuas) { // sombra projetada para longe da lanterna
+    const dx = e.x-px, dy = e.y+.25-py, d = Math.hypot(dx, dy);
+    if (d < .6 || d > raio) continue;
+    const ux = dx/d, uy = dy/d, x = cx+(dx+ux*.3)*k, y = cy+(dy+uy*.3)*k, f = 2.6*k, a = .2*k, b = .55*k;
+    const deg = lz.createLinearGradient(x, y, x+ux*f, y+uy*f);
+    deg.addColorStop(0, '#000c'); deg.addColorStop(1, '#0000'); lz.fillStyle = deg;
+    lz.beginPath(); lz.moveTo(x-uy*a, y+ux*a); lz.lineTo(x+uy*a, y-ux*a);
+    lz.lineTo(x+ux*f+uy*b, y+uy*f-ux*b); lz.lineTo(x+ux*f-uy*b, y+uy*f+ux*b); lz.fill();
+  }
+  ctx.drawImage(mapaLuz, 0, 0, W, H);
+}
+
+function porta(x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const arco = new Path2D('M.14 .94V.42Q.14 .06 .5 .06Q.86 .06 .86 .42V.94Z'), vao = new Path2D('M.23 .94V.44Q.23 .15 .5 .15Q.77 .15 .77 .44V.94Z');
+  ctx.fillStyle = '#8b8494'; ctx.fill(arco); ctx.strokeStyle = '#1b181f'; ctx.lineWidth = .025; ctx.stroke(arco);
+  if (chave) {
+    ctx.fillStyle = '#5b3a22'; ctx.fill(vao);
+    ctx.fillStyle = '#2e1c10'; for (const a of [.36, .5, .64]) ctx.fillRect(a-.008, .17, .016, .77);
+    ctx.fillStyle = '#3b3b42'; ctx.fillRect(.23, .36, .54, .05); ctx.fillRect(.23, .74, .54, .05);
+    ctx.fillStyle = '#d9a93a'; ctx.fillRect(.41, .53, .18, .15);
+    ctx.strokeStyle = '#d9a93a'; ctx.lineWidth = .035; ctx.beginPath(); ctx.arc(.5, .53, .06, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#241505'; ctx.fillRect(.488, .57, .024, .07);
+  } else {
+    const d = ctx.createLinearGradient(0, .15, 0, .94); d.addColorStop(0, '#d8ffe6'); d.addColorStop(1, '#2fc46f');
+    ctx.shadowColor = '#5cff9d'; ctx.shadowBlur = 24; ctx.fillStyle = d; ctx.fill(vao);
+  }
+  ctx.restore();
+}
+
+function desenhar() {
+  const W = innerWidth, H = innerHeight, s = Math.min(W,H)/9, agora = performance.now()/1000;
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  if (!g || escuro > 0) return;
+  const t = Math.ceil(s*(devicePixelRatio || 1));
+  if (sprites.t !== t) sprites = criarSprites(t);
+  const [px,py] = posicao(), lx = W/2/s + 1, ly = H/2/s + 1;
+  ctx.save();
+  ctx.translate(W/2 - (px+.5)*s, H/2 - (py+.5)*s);
+  const por = (img, x, y) => ctx.drawImage(img, x*s, y*s, s+.6, s+.6);
+  for (let y=Math.max(0, Math.floor(py-ly)); y<Math.min(n, py+ly+1); y++)
+    for (let x=Math.max(0, Math.floor(px-lx)); x<Math.min(n, px+lx+1); x++) {
+      const v = (x*7 + y*13 + x*y) % 4;
+      if (g[y][x]) {
+        por((g[y+1]?.[x] ?? 1) ? sprites.topo[v] : sprites.frente[v], x, y);
+        ctx.fillStyle = '#6d677d';
+        if (g[y-1]?.[x] === 0) ctx.fillRect(x*s, y*s, s, s*.03);
+        if (g[y][x-1] === 0) ctx.fillRect(x*s, y*s, s*.03, s);
+        if (g[y][x+1] === 0) ctx.fillRect((x+.97)*s, y*s, s*.03, s);
+      } else {
+        por(sprites.piso[v], x, y);
+        if (g[y-1][x]) por(sprites.aoTopo, x, y);
+        if (g[y][x-1]) por(sprites.aoLado, x, y);
+        if (g[y][x+1]) { ctx.save(); ctx.translate((x+1)*s, y*s); ctx.scale(-1, 1); ctx.drawImage(sprites.aoLado, 0, 0, s, s); ctx.restore(); }
+      }
+    }
+  porta((n-2)*s, (n-2)*s, s);
+  const flutua = Math.sin(agora*2.5)*.04;
+  const chao = (x, y, r) => { ctx.fillStyle = '#0007'; ctx.beginPath(); ctx.ellipse(x*s, y*s, s*r, s*r*.4, 0, 0, 7); ctx.fill(); };
+  for (const c of pilhas) {
+    chao(c.x+.5, c.y+.8, .17);
+    ctx.save(); ctx.translate((c.x+.5)*s, (c.y+.5+flutua)*s); ctx.scale(s, s); ctx.shadowColor = '#5cff9d'; ctx.shadowBlur = 10;
+    const d = ctx.createLinearGradient(-.12, 0, .12, 0); d.addColorStop(0, '#1d7a45'); d.addColorStop(.35, '#6df0a2'); d.addColorStop(1, '#155c34');
+    ctx.fillStyle = '#d8d8d8'; ctx.fillRect(-.05, -.24, .1, .06);
+    ctx.fillStyle = d; ctx.fillRect(-.12, -.19, .24, .42); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#c9a13b'; ctx.fillRect(-.12, -.19, .24, .08);
+    ctx.fillStyle = '#eafff2'; ctx.fillRect(-.06, .04, .12, .035); ctx.fillRect(-.0175, -.0025, .035, .12);
+    ctx.restore();
+  }
+  if (chave) {
+    chao(chave.x+.5, chave.y+.8, .2);
+    ctx.save(); ctx.translate((chave.x+.5)*s, (chave.y+.5+flutua)*s); ctx.scale(s, s); ctx.rotate(-.6);
+    const f = new Path2D('M-.06 0a.11 .11 0 1 1 -.22 0a.11 .11 0 1 1 .22 0M-.06 0H.28M.18 0V.13M.27 0V.1');
+    ctx.lineCap = 'round'; ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 14; ctx.strokeStyle = '#a86f12'; ctx.lineWidth = .1; ctx.stroke(f);
+    ctx.shadowBlur = 0; ctx.strokeStyle = '#ffdf6b'; ctx.lineWidth = .055; ctx.stroke(f);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#ffe2b066'; // poeira no ar
+  for (let i=0; i<40; i++) {
+    const x = (i*.618*n + Math.sin(agora*.3+i)*.6) % n, y = (i*.377*n + agora*.12*(1+i%3)) % n;
+    ctx.beginPath(); ctx.arc(x*s, y*s, s*(.012+i%3*.006), 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  const tremor = 1 + Math.sin(agora*9)*.012 + Math.sin(agora*23)*.008;
+  const raio = (CFG.raioMinimo + (CFG.raioLuz-CFG.raioMinimo)*bateria)*tremor;
+  if (congelado <= 0) escuridao(W, H, s, px, py, raio);
+  // figuras por cima da escuridão, para a sombra das paredes não cortar a cabeça delas
+  ctx.save();
+  ctx.translate(W/2 - (px+.5)*s, H/2 - (py+.5)*s);
+  const figuras = estatuas.map(e => [e.y, () => {
+    ctx.globalAlpha = congelado > 0 ? 1 : luzEm(e, px, py, raio);
+    chao(e.x+.5, e.y+.88, .42);
+    if (e.tipo) aura((e.x+.5)*s, (e.y+.85)*s, s, e.tipo === 'rapido' ? '#ff3b30' : '#9b5cff');
+    ctx.save(); ctx.translate((e.x+.5)*s, (e.y-.54)*s);
+    if (px > e.x) ctx.scale(-1, 1); // lado claro sempre voltado para a lanterna
+    ctx.drawImage(sprites[e.tipo || 'comum'], -.8*s, 0, 1.6*s, 1.6*s); ctx.restore(); ctx.globalAlpha = 1;
+  }]);
+  figuras.push([py, () => { chao(px+.5, py+.87, .24); explorador(px*s, py*s, s); }]);
+  figuras.sort((a,b) => a[0]-b[0]).forEach(f => f[1]());
+  ctx.restore();
+  if (congelado > 0) {
+    const claro = Math.max(0, congelado - CFG.duracaoFlash + .5)*2;
+    ctx.fillStyle = `rgba(255,255,255,${claro*.9})`; ctx.fillRect(0,0,W,H);
+    return;
+  }
+  const quente = ctx.createRadialGradient(W/2,H/2,0, W/2,H/2,s*raio);
+  quente.addColorStop(0,'#ffb45a80'); quente.addColorStop(1,'#ff7a1a00');
+  ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = quente; ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+// Explorador com chapéu, cachecol, mochila e lanterna
 let lado = 1;
 function explorador(x, y, s) {
   const andando = p.x !== p.tx || p.y !== p.ty;
   if (p.tx !== p.x) lado = p.tx > p.x ? 1 : -1;
-  const passo = andando ? Math.sin(p.t*Math.PI*2)*.07 : 0;
+  const passo = andando ? Math.sin(p.t*Math.PI*2)*.09 : 0, pulo = andando ? -Math.abs(Math.sin(p.t*Math.PI*2))*.025 : 0;
   ctx.save();
   ctx.translate(x+s*.5, y+s*.5); ctx.scale(lado*s*(apertado ? .6 : 1), s);
-  const ret = (a,b,w,h,c) => { ctx.fillStyle = c; ctx.fillRect(a,b,w,h); };
-  const disco = (a,b,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a,b,r,0,7); ctx.fill(); };
-  ret(-.13, .15, .1, .2+passo, '#3b4a6b'); ret(.03, .15, .1, .2-passo, '#4a5c84');
-  ret(-.14, .33+passo, .13, .07, '#2a1c14'); ret(.02, .33-passo, .13, .07, '#2a1c14');
-  ret(-.25, -.08, .1, .22, '#6b4a2b');                                  // mochila
-  ret(-.16, -.1, .32, .27, '#c4552d'); ret(-.16, -.1, .09, .27, '#9c3f22'); // jaqueta e sombra
-  disco(0, -.2, .14, '#f0c29a'); disco(.07, -.2, .022, '#222');
-  ret(-.23, -.3, .46, .06, '#8a6a3a'); ret(-.13, -.43, .26, .14, '#a8844c'); // chapéu
-  ret(-.13, -.33, .26, .03, '#4a3420');
-  ret(.08, -.01, .18, .07, '#c4552d'); disco(.27, .03, .045, '#f0c29a');     // braço
-  disco(.34, .09, .12, '#ffd9664d'); ret(.3, .05, .08, .1, '#ffd966');       // lanterna
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const forma = (d, c) => { const f = new Path2D(d); ctx.strokeStyle = '#1a1014'; ctx.lineWidth = .03; ctx.stroke(f); ctx.fillStyle = c; ctx.fill(f); };
+  const membro = (d, c, w) => { const f = new Path2D(d); ctx.strokeStyle = '#1a1014'; ctx.lineWidth = w+.03; ctx.stroke(f); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(f); };
+  const dg = (a, b, x0, x1) => { const d = ctx.createLinearGradient(x0, 0, x1, 0); d.addColorStop(0, a); d.addColorStop(1, b); return d; };
+  membro(`M-.05 .14L${-.06-passo} .33H${-.03-passo}`, '#2f3b57', .08);
+  membro(`M.05 .14L${.05+passo} .33H${.09+passo}`, '#43547a', .08);
+  ctx.translate(0, pulo);
+  forma('M-.13 -.1Q-.29 -.1 -.28 .04Q-.28 .16 -.13 .15Z', dg('#4f331b', '#8a6136', -.28, -.12));       // mochila
+  forma('M-.13 -.1Q0 -.15 .13 -.1L.16 .19Q0 .24 -.16 .19Z', dg('#7d2f1a', '#e07040', -.16, .16));      // casaco
+  ctx.fillStyle = '#2a1a12'; ctx.fillRect(-.15, .1, .3, .035);
+  ctx.fillStyle = '#e8c35a'; ctx.fillRect(.02, .095, .045, .045);
+  forma('M.13 -.22A.13 .13 0 1 1 -.13 -.22A.13 .13 0 1 1 .13 -.22Z', dg('#c98f66', '#ffd9b0', -.13, .13)); // rosto
+  ctx.fillStyle = '#20151a'; ctx.beginPath(); ctx.arc(.06, -.21, .018, 0, 7); ctx.arc(.105, -.21, .014, 0, 7); ctx.fill();
+  forma('M-.12 -.12Q0 -.06 .12 -.12L.11 -.06Q0 -.01 -.12 -.06Z', '#3f8f8a');                         // cachecol
+  forma('M-.25 -.29Q0 -.23 .25 -.29Q.2 -.34 .13 -.34L.1 -.46Q0 -.42 -.1 -.46L-.13 -.34Q-.2 -.34 -.25 -.29Z', dg('#6d4d25', '#c79a58', -.2, .2)); // chapéu
+  membro('M-.12 -.335Q0 -.3 .12 -.335', '#3a2716', .02);
+  membro('M.07 -.03L.17 .04L.27 0', '#c4552d', .065);
+  ctx.shadowColor = '#ffcf5e'; ctx.shadowBlur = 18;
+  forma('M.23 .05H.35L.37 .2H.21Z', '#ffe08a');                                                     // lanterna
+  ctx.shadowBlur = 0; membro('M.24 .05Q.29 -.06 .34 .05M.21 .2H.37', '#4a4038', .018);
   ctx.restore();
 }
 
@@ -385,7 +587,11 @@ function anjo(x, y, s) {
   for (const lado of [-1, 1]) {                                          // asas
     ctx.save(); ctx.scale(lado, 1);
     forma('M.07 -.27C.14 -.55 .34 -.62 .37 -.4C.42 -.14 .37 .12 .31 .27C.26 .17 .22 .19 .2 .09C.15 .1 .14 -.02 .09 -.07Z', pedra);
-    linha('M.15 -.3Q.31 -.4 .33 -.2M.16 -.18Q.3 -.24 .32 -.03M.18 -.05Q.27 -.08 .31 .1', '#8d8a83', .014);
+    for (const [fila, comprimento] of [[0, 1], [1, .62], [2, .34]])       // penas, das longas às curtas
+      for (let i=5; i>=0; i--) {
+        const x0 = .12+i*.034, y0 = -.13-i*.05, x1 = x0+(.075-i*.008)*comprimento, y1 = y0+(.2+i*.068)*comprimento;
+        forma(`M${x0} ${y0}Q${x0-.02} ${(y0+y1)/2} ${x1} ${y1}Q${x1+.035} ${(y0+y1)/2} ${x0+.035} ${y0}Z`, ['#a5a29a', '#bfbcb4', '#d8d5cd'][fila]);
+      }
     ctx.restore();
   }
   forma('M-.11 -.25Q0 -.31 .11 -.25L.09 -.06Q.07 .06 .13 .2Q.17 .31 .23 .36Q.08 .41 -.04 .37Q-.13 .41 -.2 .36Q-.09 .25 -.09 .08Q-.08 -.04 -.09 -.1Z', pedra); // vestido
@@ -429,6 +635,7 @@ function monstro() {
     forma('M162 405L160 345L190 392ZM232 398L235 335L258 388ZM278 408L280 350L303 400ZM138 482L120 425L165 465Z', '#d8d4c0');
     m.restore();
   }
+  m.globalCompositeOperation = 'source-atop'; m.scale(600, 600); grao(m, 1, 1, 1500);
   return c;
 }
 function somSusto() {
@@ -472,7 +679,7 @@ requestAnimationFrame(function quadro(agora) {
   const dt = Math.min((agora-antes)/1000, .05); antes = agora;
   if (estado === 'jogando') atualizar(dt);
   desenhar();
-  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · chaves ${3-chaves.length}/3 · apagão em ${Math.ceil(relogio)}s\nLanterna ${'▮'.repeat(Math.ceil(bateria*5)).padEnd(5,'▯')} · ${relogioTexto(tempo)}`;
+  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · ${chave ? 'ache a chave' : 'corra para a saída'} · apagão em ${Math.ceil(relogio)}s\nLanterna ${'▮'.repeat(Math.round(bateria*CFG.apagoesBateria)).padEnd(CFG.apagoesBateria,'▯')} · ${relogioTexto(tempo)}`;
   botaoFlash.hidden = estado !== 'jogando';
   botaoFlash.disabled = !flashes;
   botaoPausa.hidden = estado !== 'jogando';
