@@ -24,10 +24,13 @@ Uma etapa por vez; só avança depois de testar no celular.
 - [x] Lanterna começa forte e perde alcance a cada apagão
 - [x] Gráficos: pedra e tijolo, luz bloqueada pelas paredes, sombra das estátuas
 - [x] Tela inicial com dados do jogador; escolher fase já liberada (início e pausa)
+- [x] Janelas (2 a 4 por fase) que só o jogador atravessa, em 1,5 s
+- [x] Cenário muda a cada fase: cemitério, igreja, catacumba
+- [x] Susto na captura: a luz pisca duas vezes antes do rosto
 
 ## Depois das etapas
 - Espelho para prender um anjo: em avaliação
-- Janelas (2 a 4 por fase) que só o jogador atravessa, em cerca de 1,5 s
+- Estrelas por fase (escapar, sem flash, tempo-alvo): sugerido
 
 ## Para depois
 - Ranking entre celulares (precisa de servidor)
