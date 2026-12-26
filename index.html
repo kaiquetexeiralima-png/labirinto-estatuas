@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Labirinto das Estátuas</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif;color:#ddd}
+  canvas{display:block}
+  #hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 0 4px #000}
+  #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#000c}
+  #msg h1{margin:0 0 12px;font-size:26px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="msg"></div>
+<script>
+// Ajustes do jogo: mexa aqui para mudar a dificuldade
+const CFG = {
+  intervalo: 15,       // segundos de luz entre apagões
+  apagao: 2.5,         // segundos no escuro
+  velocidade: 4,       // casas por segundo do jogador
+  raioLuz: 3.5,        // em casas
+  tamanhoInicial: 9,   // labirinto NxN (ímpar)
+  passosEstatua: 4,    // casas que cada estátua avança por apagão (+1 por fase)
+};
+const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
+
+function gerar(n) {
+  const g = Array.from({length:n}, () => Array(n).fill(1));
+  const pilha = [[1,1]]; g[1][1] = 0;
+  while (pilha.length) {
+    const [x,y] = pilha[pilha.length-1];
+    const viz = DIRS.map(([dx,dy]) => [x+dx*2, y+dy*2, x+dx, y+dy])
+      .filter(([a,b]) => a>0 && b>0 && a<n-1 && b<n-1 && g[b][a]);
+    if (!viz.length) { pilha.pop(); continue; }
+    const [a,b,mx,my] = viz[Math.random()*viz.length|0];
+    g[my][mx] = g[b][a] = 0; pilha.push([a,b]);
+  }
+  // abre alguns atalhos: sem rota alternativa não há como fugir
+  for (let i=0, k=n*n/12; i<k; ) {
+    const x = 1+(Math.random()*(n-2)|0), y = 1+(Math.random()*(n-2)|0);
+    if ((x+y)%2) { g[y][x] = 0; i++; }
+  }
+  return g;
+}
+
+function distancias(g, x, y) {
+  const d = g.map(l => l.map(() => Infinity)); d[y][x] = 0;
+  const fila = [[x,y]];
+  for (const [a,b] of fila)
+    for (const [dx,dy] of DIRS)
+      if (!g[b+dy][a+dx] && d[b+dy][a+dx] === Infinity) { d[b+dy][a+dx] = d[b][a]+1; fila.push([a+dx,b+dy]); }
+  return d;
+}
+
+// Cada estátua anda em direção ao jogador, mas nunca termina a menos de 3 casas dele
+function moverEstatuas(g, estatuas, px, py, passos) {
+  const d = distancias(g, px, py);
+  for (const e of estatuas) {
+    for (let i=0; i<passos; i++) {
+      let op = DIRS.map(([dx,dy]) => [e.x+dx, e.y+dy])
+        .filter(([a,b]) => !g[b][a] && d[b][a] >= 3 && !estatuas.some(o => o.x===a && o.y===b));
+      if (!op.length) break;
+      if (Math.random() < .75) op.sort((p,q) => d[p[1]][p[0]] - d[q[1]][q[0]]);
+      else op = [op[Math.random()*op.length|0]];
+      [e.x, e.y] = op[0];
+    }
+  }
+}
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const hud = document.getElementById('hud'), msg = document.getElementById('msg');
+let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null;
+
+function novaFase() {
+  n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
+  g = gerar(n);
+  p = {x:1, y:1, tx:1, ty:1, t:0};
+  const d = distancias(g, 1, 1), livres = [];
+  g.forEach((l,y) => l.forEach((v,x) => { if (!v && d[y][x] > n/2 && !(x===n-2 && y===n-2)) livres.push({x,y}); }));
+  estatuas = [];
+  for (let i=0; i<Math.min(1+fase, 8) && livres.length; i++)
+    estatuas.push(livres.splice(Math.random()*livres.length|0, 1)[0]);
+  relogio = CFG.intervalo; escuro = 0; dir = origem = null;
+}
+
+function mostrar(titulo, texto) {
+  msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><p>Toque para jogar</p>`;
+  msg.style.display = 'flex';
+}
+
+function comecar() {
+  if (estado === 'jogando') return;
+  novaFase(); estado = 'jogando'; msg.style.display = 'none';
+}
+
+function atualizar(dt) {
+  if (escuro > 0) escuro -= dt;
+  else if ((relogio -= dt) <= 0) {
+    escuro = CFG.apagao; relogio = CFG.intervalo;
+    moverEstatuas(g, estatuas, p.tx, p.ty, CFG.passosEstatua + fase - 1);
+    navigator.vibrate?.([80,60,200]);
+  }
+  if (p.x === p.tx && p.y === p.ty) {
+    if (dir && !g[p.y+dir[1]][p.x+dir[0]]) { p.tx = p.x+dir[0]; p.ty = p.y+dir[1]; p.t = 0; }
+  }
+  if (p.x !== p.tx || p.y !== p.ty) {
+    p.t += dt * CFG.velocidade;
+    if (p.t >= 1) { p.x = p.tx; p.y = p.ty; p.t = 0; }
+  }
+  const [px,py] = posicao();
+  if (estatuas.some(e => Math.hypot(e.x-px, e.y-py) < .7)) {
+    estado = 'fim';
+    mostrar('A estátua te pegou', `Você chegou à fase ${fase}.`);
+  } else if (p.x === n-2 && p.y === n-2) {
+    estado = 'fim'; fase++;
+    try { localStorage.setItem('fase', fase); } catch {}
+    mostrar('Você escapou!', `Próxima: fase ${fase}.`);
+  }
+}
+
+const posicao = () => [p.x+(p.tx-p.x)*p.t, p.y+(p.ty-p.y)*p.t];
+
+function desenhar() {
+  const W = innerWidth, H = innerHeight, s = Math.min(W,H)/9;
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  if (!g || escuro > 0) return;
+  const [px,py] = posicao();
+  ctx.save();
+  ctx.translate(W/2 - (px+.5)*s, H/2 - (py+.5)*s);
+  for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
+    ctx.fillStyle = g[y][x] ? '#5a5468' : (x+y)%2 ? '#2b2833' : '#2f2c38';
+    ctx.fillRect(x*s, y*s, s+1, s+1);
+    if (g[y][x]) { ctx.fillStyle = '#7b748c'; ctx.fillRect(x*s, y*s, s+1, s*.18); }
+    else if (g[y-1][x]) { ctx.fillStyle = '#0007'; ctx.fillRect(x*s, y*s, s+1, s*.25); }
+  }
+  ctx.fillStyle = '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
+  const sombra = (x,y) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(x+s*.62, y+s*.8, s*.3, s*.13, 0, 0, 7); ctx.fill(); };
+  const bola = (x,y,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); };
+  for (const e of estatuas) {
+    const x = e.x*s, y = e.y*s; sombra(x,y);
+    ctx.fillStyle = '#9a9a96'; ctx.fillRect(x+s*.3, y+s*.4, s*.4, s*.42);
+    bola(x+s*.5, y+s*.3, s*.18, '#b8b8b2');
+    bola(x+s*.43, y+s*.28, s*.035, '#d11'); bola(x+s*.57, y+s*.28, s*.035, '#d11');
+  }
+  sombra(px*s, py*s); bola((px+.5)*s, (py+.5)*s, s*.27, '#ffb84d');
+  ctx.restore();
+  const luz = ctx.createRadialGradient(W/2,H/2,s*.5, W/2,H/2,s*CFG.raioLuz);
+  luz.addColorStop(0,'#0000'); luz.addColorStop(.6,'#0008'); luz.addColorStop(1,'#000');
+  ctx.fillStyle = luz; ctx.fillRect(0,0,W,H);
+}
+
+function redimensionar() {
+  const r = devicePixelRatio || 1;
+  cv.width = innerWidth*r; cv.height = innerHeight*r;
+  cv.style.width = innerWidth+'px'; cv.style.height = innerHeight+'px';
+  ctx.setTransform(r,0,0,r,0,0);
+}
+addEventListener('resize', redimensionar); redimensionar();
+
+// Controle: toque e arraste em qualquer lugar da tela (ou setas no computador)
+addEventListener('pointerdown', ev => { if (estado !== 'jogando') return comecar(); origem = [ev.clientX, ev.clientY]; });
+addEventListener('pointermove', ev => {
+  if (!origem) return;
+  const dx = ev.clientX-origem[0], dy = ev.clientY-origem[1];
+  if (Math.hypot(dx,dy) < 14) return;
+  dir = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx),0] : [0,Math.sign(dy)];
+});
+for (const t of ['pointerup','pointercancel']) addEventListener(t, () => dir = origem = null);
+const TECLAS = {ArrowRight:[1,0], ArrowLeft:[-1,0], ArrowDown:[0,1], ArrowUp:[0,-1]};
+addEventListener('keydown', ev => { if (estado !== 'jogando') return comecar(); dir = TECLAS[ev.key] || dir; });
+addEventListener('keyup', ev => { if (TECLAS[ev.key]) dir = null; });
+
+let antes = performance.now();
+requestAnimationFrame(function quadro(agora) {
+  const dt = Math.min((agora-antes)/1000, .05); antes = agora;
+  if (estado === 'jogando') atualizar(dt);
+  desenhar();
+  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
+  requestAnimationFrame(quadro);
+});
+mostrar('Labirinto das Estátuas', 'Arraste o dedo para andar. Chegue ao quadrado verde.<br>A cada 15 segundos a luz apaga e as estátuas se movem.');
+</script>
+</body>
+</html>
