@@ -17,12 +17,26 @@
   #flash[hidden]{display:none}
   #pausa{position:fixed;right:14px;top:calc(34px + env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;border:1px solid #fff5;background:#0008;color:#ddd;font:700 16px Georgia,serif}
   #pausa[hidden]{display:none}
-  #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#000c}
+  #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box;overflow-y:auto;touch-action:pan-y;background:#000c}
+  #msg>*{flex-shrink:0}
+  #msg>:first-child{margin-top:auto}
+  #msg>:last-child{margin-bottom:auto}
   #msg h1{margin:0 0 4px;font:700 34px Georgia,serif;letter-spacing:2px;color:#eae6da;text-shadow:0 0 18px #9a8cff88}
   #msg p{margin:8px 0;max-width:320px;line-height:1.4;color:#bdb8c9}
   #msg canvas{width:200px;height:200px}
   #msg button{margin-top:18px;padding:15px 52px;font:700 19px Georgia,serif;letter-spacing:3px;text-transform:uppercase;color:#1a1208;background:linear-gradient(#ffd58a,#d9932f);border:0;border-radius:40px;box-shadow:0 0 24px #ffb84d66,0 4px 0 #7a4f12}
   #msg button:active{transform:translateY(3px);box-shadow:0 0 14px #ffb84d66,0 1px 0 #7a4f12}
+  #msg button.leve{padding:10px 28px;font-size:15px;color:#ddd;background:none;border:1px solid #fff5;box-shadow:none}
+  #msg .dados{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;max-width:350px;margin-top:20px}
+  .dados div{padding:9px 2px;font-size:11px;color:#a49fb3;background:#ffffff0d;border:1px solid #ffffff1c;border-radius:10px}
+  .dados b{display:block;margin-bottom:2px;font:700 19px Georgia,serif;color:#ffd58a}
+  #msg .fases{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%;max-width:350px;max-height:190px;overflow-y:auto;touch-action:pan-y}
+  #msg .fases button{margin:0;padding:8px 0;font-size:18px;letter-spacing:0;color:#eae6da;background:#ffffff14;border:1px solid #ffffff2e;border-radius:10px;box-shadow:none}
+  #msg .fases button.atual{border-color:#ffb84d;color:#ffd58a}
+  .fases small{display:block;margin-top:2px;font:11px system-ui,sans-serif;color:#a49fb3}
+  #msg details{max-width:320px;margin-top:18px;color:#bdb8c9}
+  summary{padding:8px;color:#eae6da}
+  #msg.inicio canvas{width:160px;height:160px}
   #msg.pego{background:radial-gradient(circle at 50% 38%,#3a0d0d,#000 70%)}
   #msg.pego h1{color:#ff4b3a;text-shadow:0 0 20px #f00}
   #msg canvas.susto{width:min(92vw,50vh);height:min(92vw,50vh);animation:avanco .45s ease-out}
@@ -158,6 +172,10 @@ const cv = document.getElementById('c');
 let ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash'), botaoPausa = document.getElementById('pausa');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
+// maior: fase mais alta liberada; fase: a que está sendo jogada
+let maior = salvo, totais = {fugas: salvo-1, pego: 0, tempo: 0};
+try { Object.assign(totais, JSON.parse(localStorage.getItem('totais'))); } catch {}
+const salvar = () => { try { localStorage.setItem('fase', maior); localStorage.setItem('totais', JSON.stringify(totais)); } catch {} };
 let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chave = null, pilhas = [], bateria = 1, batida = 0, tempo = 0;
 
 function novaFase() {
@@ -191,30 +209,47 @@ function novaFase() {
   apertado = false; flashes = 1; congelado = 0;
 }
 
-function mostrar(titulo, texto, botao) {
+function mostrar(titulo, texto, botao, acao = () => jogar(fase)) {
   msg.className = '';
-  msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><button>${botao}</button>`;
+  msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><button>${botao}</button><button class="leve">Início</button>`;
   msg.style.display = 'flex';
-  msg.querySelector('button').onclick = comecar;
+  msg.querySelector('button').onclick = acao;
+  msg.querySelector('.leve').onclick = telaInicial;
+}
+
+function listaFases() {
+  const lista = document.createElement('div'); lista.className = 'fases';
+  for (let f=1; f<=maior; f++) {
+    const b = document.createElement('button'), r = recorde(f);
+    b.innerHTML = `${f}<small>${r ? relogioTexto(r) : '--'}</small>`;
+    b.className = f === fase ? 'atual' : '';
+    b.onclick = () => jogar(f);
+    lista.append(b);
+  }
+  msg.insertAdjacentHTML('beforeend', '<p style="margin-top:22px">Escolha uma fase (com seu recorde)</p>');
+  msg.append(lista);
 }
 
 function telaInicial() {
-  mostrar('LABIRINTO<br>DAS ESTÁTUAS',
-    `Arraste o dedo para andar e ache a chave para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... elas vêm atrás de você e a lanterna enfraquece. Pilhas recarregam.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.<br>Anjo vermelho é rápido; o roxo guarda a saída.`,
-    'Iniciar');
+  estado = 'menu'; fase = maior;
+  mostrar('LABIRINTO<br>DAS ESTÁTUAS', 'Ache a chave. Fuja dos anjos. Saia vivo.', `Jogar fase ${maior}`);
+  msg.querySelector('.leve').remove();
   msg.className = 'inicio';
-  if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
+  const min = totais.tempo/60|0, dado = (v, nome) => `<div><b>${v}</b>${nome}</div>`;
+  msg.insertAdjacentHTML('beforeend', `<div class="dados">${dado(maior, 'fase atual')}${dado(+totais.fugas, 'fugas')}${dado(+totais.pego, 'vezes pego')}${dado(min < 60 ? min+'min' : (min/60|0)+'h'+String(min%60).padStart(2,'0'), 'jogados')}</div>`);
+  if (maior > 1) listaFases();
+  msg.insertAdjacentHTML('beforeend', `<details><summary>Como jogar</summary>Arraste o dedo para andar e ache a chave para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga: os anjos se movem e a lanterna enfraquece. Pilhas recarregam.<br>Com luz, dá para passar espremido por um anjo, mas custa tempo. O flash vale 1 vez por fase.<br>Anjo vermelho é rápido; o roxo guarda a saída.</details>`);
   const capa = document.createElement('canvas'), tela = ctx;
   capa.width = capa.height = 600;
   ctx = capa.getContext('2d');
   anjo(75, 90, 450);
   ctx = tela;
-  msg.prepend(capa);
+  msg.prepend(capa); msg.scrollTop = 0;
 }
 
-function comecar() {
+function jogar(f) {
   if (estado === 'jogando') return;
-  novaFase(); estado = 'jogando'; msg.style.display = 'none'; msg.className = '';
+  fase = f; novaFase(); estado = 'jogando'; msg.style.display = 'none'; msg.className = '';
 }
 
 function usarFlash() {
@@ -243,15 +278,16 @@ function moverAnjos(volta) {
 function pausar() {
   if (estado !== 'jogando') return;
   estado = 'pausa'; dir = origem = null; audio?.suspend();
-  mostrar('Pausado', `Fase ${fase}`, 'Continuar');
-  msg.querySelector('button').onclick = () => { estado = 'jogando'; msg.style.display = 'none'; };
+  salvar();
+  mostrar('Pausado', `Fase ${fase} · ${relogioTexto(tempo)} · ${chave ? 'falta a chave' : 'com a chave'}`, 'Continuar', () => { estado = 'jogando'; msg.style.display = 'none'; });
+  listaFases();
 }
 
 const relogioTexto = t => `${t/60|0}:${String(t%60|0).padStart(2,'0')}`;
 const recorde = f => { try { return +localStorage.getItem('recorde'+f) || 0; } catch { return 0; } };
 
 function atualizar(dt) {
-  tempo += dt;
+  tempo += dt; totais.tempo += dt;
   if (congelado > 0) congelado -= dt;
   else if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
   else if ((relogio -= dt) <= 0) {
@@ -292,8 +328,8 @@ function atualizar(dt) {
     e.aperto = perto; apertado ||= perto;
   }
   if (apertado && escuro > 0) {
-    estado = 'fim'; escuro = 0;
-    mostrar('VOCÊ FOI PEGO!', `Você chegou à fase ${fase}.`, 'Tentar de novo');
+    estado = 'fim'; escuro = 0; totais.pego++; salvar();
+    mostrar('VOCÊ FOI PEGO!', `Fase ${fase}, depois de ${relogioTexto(tempo)}.`, 'Tentar de novo');
     msg.prepend(monstro()); msg.className = 'pego';
     somSusto(); navigator.vibrate?.(400);
   } else if (chave && chave.x === p.x && chave.y === p.y) {
@@ -303,8 +339,8 @@ function atualizar(dt) {
     const antigo = recorde(fase), novo = !antigo || tempo < antigo;
     if (novo) try { localStorage.setItem('recorde'+fase, tempo); } catch {}
     const resumo = `Fase ${fase} em ${relogioTexto(tempo)}. ${novo ? 'Novo recorde!' : 'Recorde: ' + relogioTexto(antigo)}`;
-    fase++;
-    try { localStorage.setItem('fase', fase); } catch {}
+    fase++; totais.fugas++;
+    maior = Math.max(maior, fase); salvar(); // rejogar fase antiga não apaga o progresso
     mostrar('Você escapou!', `${resumo}<br>Próxima: fase ${fase}.`, 'Continuar');
   }
 }

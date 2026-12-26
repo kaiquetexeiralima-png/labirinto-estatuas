@@ -23,6 +23,7 @@ Uma etapa por vez; só avança depois de testar no celular.
 - [x] Uma chave só para abrir a saída
 - [x] Lanterna começa forte e perde alcance a cada apagão
 - [x] Gráficos: pedra e tijolo, luz bloqueada pelas paredes, sombra das estátuas
+- [x] Tela inicial com dados do jogador; escolher fase já liberada (início e pausa)
 
 ## Depois das etapas
 - Espelho para prender um anjo: em avaliação
