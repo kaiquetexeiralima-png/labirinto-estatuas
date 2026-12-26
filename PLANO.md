@@ -3,21 +3,24 @@
 Jogar: https://kaiquetexeiralima-png.github.io/labirinto-estatuas/
 Uma etapa por vez; só avança depois de testar no celular.
 
-## Etapa 1: objetivo (em teste)
+## Etapa 1: objetivo (aprovada)
 - [x] Saída trancada, 3 chaves para abrir
 - [x] Botão de pausa (pausa sozinho ao sair do app)
-- [ ] Teste no iPhone e ajustes
+- [x] Teste no iPhone
 
 ## Etapa 2: tensão
-- [ ] Batimento do coração que acelera com anjo perto
-- [ ] Pedra mais alta quando o anjo está próximo
-- [ ] Bateria da lanterna que encolhe a luz, com pilhas no mapa
+- [x] Batimento do coração que acelera com anjo perto
+- [x] Pedra mais alta quando o anjo está próximo
+- [x] Bateria da lanterna que encolhe a luz, com pilhas no mapa
 
 ## Etapa 3: progresso
 - [ ] Tempo e recorde por fase
 - [ ] Anjo rápido e anjo de emboscada na saída
 - [ ] Portais
 - [ ] Funcionar sem internet, como app
+
+## Depois das etapas
+- Janelas (2 a 4 por fase) que só o jogador atravessa, em cerca de 1,5 s
 
 ## Para depois
 - Ranking entre celulares (precisa de servidor)
