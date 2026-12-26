@@ -10,6 +10,9 @@
   html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif;color:#ddd}
   canvas{display:block}
   #hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 0 4px #000}
+  #flash{position:fixed;right:18px;bottom:calc(24px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;border:0;font:700 14px Georgia,serif;color:#1a1208;background:#ffe9a8;box-shadow:0 0 20px #ffe9a888;touch-action:none}
+  #flash:disabled{opacity:.25;box-shadow:none}
+  #flash[hidden]{display:none}
   #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#000c}
   #msg h1{margin:0 0 4px;font:700 34px Georgia,serif;letter-spacing:2px;color:#eae6da;text-shadow:0 0 18px #9a8cff88}
   #msg p{margin:8px 0;max-width:320px;line-height:1.4;color:#bdb8c9}
@@ -26,6 +29,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="hud"></div>
+<button id="flash" hidden>FLASH</button>
 <div id="msg"></div>
 <script>
 onerror = (m, f, linha) => { document.getElementById('hud').textContent = `Erro: ${m} (linha ${linha})`; };
@@ -36,9 +40,12 @@ const CFG = {
   intervalo: 5,        // segundos de luz entre apagões
   apagao: 2.5,         // segundos no escuro
   velocidade: 4,       // casas por segundo do jogador
+  custoAperto: 1,      // segundos de luz perdidos ao se espremer por uma estátua
+  lentidaoAperto: .35, // fração da velocidade enquanto espremido
+  duracaoFlash: 3,     // segundos com estátuas congeladas (1 flash por fase)
   raioLuz: 3.5,        // em casas
   tamanhoInicial: 9,   // labirinto NxN (ímpar)
-  passosEstatua: 5,    // máximo de casas que cada estátua anda por apagão
+  passosEstatua: 4,    // máximo de casas que cada estátua anda por apagão
 };
 const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
 
@@ -53,10 +60,12 @@ function gerar(n) {
     const [a,b,mx,my] = viz[Math.random()*viz.length|0];
     g[my][mx] = g[b][a] = 0; pilha.push([a,b]);
   }
-  // abre alguns atalhos: sem rota alternativa não há como fugir
-  for (let i=0, k=n*n/12; i<k; ) {
-    const x = 1+(Math.random()*(n-2)|0), y = 1+(Math.random()*(n-2)|0);
-    if ((x+y)%2) { g[y][x] = 0; i++; }
+  // abre os becos sem saída: sem rota alternativa não há como fugir
+  for (let y=1; y<n-1; y+=2) for (let x=1; x<n-1; x+=2) {
+    if (DIRS.filter(([dx,dy]) => !g[y+dy][x+dx]).length > 1) continue;
+    const paredes = DIRS.filter(([dx,dy]) => g[y+dy][x+dx] && x+dx*2>0 && y+dy*2>0 && x+dx*2<n-1 && y+dy*2<n-1);
+    const [dx,dy] = paredes[Math.random()*paredes.length|0];
+    g[y+dy][x+dx] = 0;
   }
   return g;
 }
@@ -121,9 +130,9 @@ function somPedra(dur) {
 
 const cv = document.getElementById('c');
 let ctx = cv.getContext('2d');
-const hud = document.getElementById('hud'), msg = document.getElementById('msg');
+const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
-let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0;
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null;
 
 function novaFase() {
   n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
@@ -135,6 +144,7 @@ function novaFase() {
   for (let i=0; i<Math.min(1+fase, 8) && livres.length; i++)
     estatuas.push(livres.splice(Math.random()*livres.length|0, 1)[0]);
   relogio = CFG.intervalo; escuro = 0; dir = origem = null;
+  apertado = false; flashes = 1; congelado = 0;
 }
 
 function mostrar(titulo, texto, botao) {
@@ -146,7 +156,7 @@ function mostrar(titulo, texto, botao) {
 
 function telaInicial() {
   mostrar('LABIRINTO<br>DAS ESTÁTUAS',
-    `Arraste o dedo para andar e encontre a saída verde.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.`,
+    `Arraste o dedo para andar e encontre a saída verde.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.`,
     'Iniciar');
   msg.className = 'inicio';
   if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
@@ -163,8 +173,16 @@ function comecar() {
   novaFase(); estado = 'jogando'; msg.style.display = 'none'; msg.className = '';
 }
 
+function usarFlash() {
+  if (estado !== 'jogando' || !flashes) return;
+  if (escuro > 0) somInterruptor();
+  flashes--; congelado = CFG.duracaoFlash; escuro = 0; passos = 0;
+  ruido(0, .25, 'highpass', 1500, .8);
+}
+
 function atualizar(dt) {
-  if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
+  if (congelado > 0) congelado -= dt;
+  else if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
   else if ((relogio -= dt) <= 0) {
     escuro = CFG.apagao; relogio = CFG.intervalo;
     somInterruptor(); somPedra(CFG.apagao);
@@ -176,14 +194,23 @@ function atualizar(dt) {
     passos--; proximo = CFG.apagao / CFG.passosEstatua;
   }
   if (p.x === p.tx && p.y === p.ty) {
-    if (dir && !g[p.y+dir[1]][p.x+dir[0]]) { p.tx = p.x+dir[0]; p.ty = p.y+dir[1]; p.t = 0; }
+    if (dir && !g[p.y+dir[1]][p.x+dir[0]]) { p.tx = p.x+dir[0]; p.ty = p.y+dir[1]; p.t = 0; ruido(0, .07, 'lowpass', 500, .35); }
   }
   if (p.x !== p.tx || p.y !== p.ty) {
-    p.t += dt * CFG.velocidade;
+    p.t += dt * CFG.velocidade * (apertado ? CFG.lentidaoAperto : 1);
     if (p.t >= 1) { p.x = p.tx; p.y = p.ty; p.t = 0; }
   }
   const [px,py] = posicao();
-  if (estatuas.some(e => Math.hypot(e.x-px, e.y-py) < .7)) {
+  apertado = false;
+  for (const e of estatuas) {
+    const perto = Math.hypot(e.x-px, e.y-py) < .7;
+    if (perto && !e.aperto && escuro <= 0) {
+      relogio = Math.max(0, relogio - CFG.custoAperto);
+      ruido(0, .5, 'bandpass', 700, .5);
+    }
+    e.aperto = perto; apertado ||= perto;
+  }
+  if (apertado && escuro > 0) {
     estado = 'fim'; escuro = 0;
     mostrar('VOCÊ FOI PEGO!', `Você chegou à fase ${fase}.`, 'Tentar de novo');
     msg.prepend(monstro()); msg.className = 'pego';
@@ -218,7 +245,7 @@ function desenhar() {
   ctx.restore();
   const luz = ctx.createRadialGradient(W/2,H/2,s*.5, W/2,H/2,s*CFG.raioLuz);
   luz.addColorStop(0,'#0000'); luz.addColorStop(.6,'#0008'); luz.addColorStop(1,'#000');
-  ctx.fillStyle = luz; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = luz; if (congelado <= 0) ctx.fillRect(0,0,W,H);
 }
 
 // Explorador com chapéu, mochila e lanterna
@@ -228,7 +255,7 @@ function explorador(x, y, s) {
   if (p.tx !== p.x) lado = p.tx > p.x ? 1 : -1;
   const passo = andando ? Math.sin(p.t*Math.PI*2)*.07 : 0;
   ctx.save();
-  ctx.translate(x+s*.5, y+s*.5); ctx.scale(lado*s, s);
+  ctx.translate(x+s*.5, y+s*.5); ctx.scale(lado*s*(apertado ? .6 : 1), s);
   const ret = (a,b,w,h,c) => { ctx.fillStyle = c; ctx.fillRect(a,b,w,h); };
   const disco = (a,b,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a,b,r,0,7); ctx.fill(); };
   ret(-.13, .15, .1, .2+passo, '#3b4a6b'); ret(.03, .15, .1, .2-passo, '#4a5c84');
@@ -318,16 +345,17 @@ addEventListener('resize', redimensionar); redimensionar();
 for (const t of ['touchend','click','keydown']) addEventListener(t, ligarAudio);
 
 // Controle: toque e arraste em qualquer lugar da tela (ou setas no computador)
-addEventListener('pointerdown', ev => { if (estado === 'jogando') origem = [ev.clientX, ev.clientY]; });
+botaoFlash.addEventListener('pointerdown', ev => { ev.stopPropagation(); usarFlash(); });
+addEventListener('pointerdown', ev => { if (estado === 'jogando') { origem = [ev.clientX, ev.clientY]; dedo = ev.pointerId; } });
 addEventListener('pointermove', ev => {
-  if (!origem) return;
+  if (!origem || ev.pointerId !== dedo) return;
   const dx = ev.clientX-origem[0], dy = ev.clientY-origem[1];
   if (Math.hypot(dx,dy) < 14) return;
   dir = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx),0] : [0,Math.sign(dy)];
 });
-for (const t of ['pointerup','pointercancel']) addEventListener(t, () => dir = origem = null);
+for (const t of ['pointerup','pointercancel']) addEventListener(t, ev => { if (ev.pointerId === dedo) dir = origem = null; });
 const TECLAS = {ArrowRight:[1,0], ArrowLeft:[-1,0], ArrowDown:[0,1], ArrowUp:[0,-1]};
-addEventListener('keydown', ev => { dir = TECLAS[ev.key] || dir; });
+addEventListener('keydown', ev => { if (ev.key === 'f') usarFlash(); dir = TECLAS[ev.key] || dir; });
 addEventListener('keyup', ev => { if (TECLAS[ev.key]) dir = null; });
 
 let antes = performance.now();
@@ -335,7 +363,9 @@ requestAnimationFrame(function quadro(agora) {
   const dt = Math.min((agora-antes)/1000, .05); antes = agora;
   if (estado === 'jogando') atualizar(dt);
   desenhar();
-  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
+  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
+  botaoFlash.hidden = estado !== 'jogando';
+  botaoFlash.disabled = !flashes;
   requestAnimationFrame(quadro);
 });
 telaInicial();
