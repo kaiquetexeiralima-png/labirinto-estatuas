@@ -21,12 +21,12 @@
 <script>
 // Ajustes do jogo: mexa aqui para mudar a dificuldade
 const CFG = {
-  intervalo: 15,       // segundos de luz entre apagões
+  intervalo: 5,        // segundos de luz entre apagões
   apagao: 2.5,         // segundos no escuro
   velocidade: 4,       // casas por segundo do jogador
   raioLuz: 3.5,        // em casas
   tamanhoInicial: 9,   // labirinto NxN (ímpar)
-  passosEstatua: 4,    // casas que cada estátua avança por apagão (+1 por fase)
+  passosEstatua: 5,    // máximo de casas que cada estátua anda por apagão
 };
 const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
 
@@ -73,6 +73,40 @@ function moverEstatuas(g, estatuas, px, py, passos) {
   }
 }
 
+// Sons gerados na hora, sem arquivos de áudio
+let audio;
+function ligarAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  // no iPhone, toca mesmo com a chave de silencioso ligada
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  audio ||= new AC();
+  if (audio.state !== 'running') audio.resume();
+}
+function ruido(quando, dur, tipo, freq, volume) {
+  if (!audio) return;
+  const buf = audio.createBuffer(1, audio.sampleRate*dur, audio.sampleRate), a = buf.getChannelData(0);
+  for (let i=0, v=0; i<a.length; i++) {
+    if (i % 900 === 0) v = .3 + Math.random()*.7; // irregularidade do atrito
+    a[i] = (Math.random()*2-1) * v;
+  }
+  const fonte = audio.createBufferSource(), filtro = audio.createBiquadFilter(), ganho = audio.createGain();
+  const t = audio.currentTime + quando;
+  fonte.buffer = buf; filtro.type = tipo; filtro.frequency.value = freq;
+  ganho.gain.setValueAtTime(.001, t);
+  ganho.gain.exponentialRampToValueAtTime(volume, t + Math.min(.01, dur/4));
+  ganho.gain.exponentialRampToValueAtTime(.001, t + dur);
+  fonte.connect(filtro).connect(ganho).connect(audio.destination);
+  fonte.start(t);
+}
+const somInterruptor = () => { ruido(0, .03, 'highpass', 2000, .8); ruido(.05, .05, 'bandpass', 900, .9); };
+function somPedra(dur) {
+  for (let t=.15; t<dur-.5; t+=.6) {
+    ruido(t, .55, 'lowpass', 420, .9);   // arrasto
+    ruido(t+.45, .12, 'lowpass', 160, 1); // batida
+  }
+}
+
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), msg = document.getElementById('msg');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
@@ -101,10 +135,11 @@ function comecar() {
 }
 
 function atualizar(dt) {
-  if (escuro > 0) escuro -= dt;
+  if (escuro > 0) { if ((escuro -= dt) <= 0) somInterruptor(); }
   else if ((relogio -= dt) <= 0) {
     escuro = CFG.apagao; relogio = CFG.intervalo;
-    moverEstatuas(g, estatuas, p.tx, p.ty, CFG.passosEstatua + fase - 1);
+    somInterruptor(); somPedra(CFG.apagao);
+    moverEstatuas(g, estatuas, p.tx, p.ty, CFG.passosEstatua);
     navigator.vibrate?.([80,60,200]);
   }
   if (p.x === p.tx && p.y === p.ty) {
@@ -149,11 +184,33 @@ function desenhar() {
     bola(x+s*.5, y+s*.3, s*.18, '#b8b8b2');
     bola(x+s*.43, y+s*.28, s*.035, '#d11'); bola(x+s*.57, y+s*.28, s*.035, '#d11');
   }
-  sombra(px*s, py*s); bola((px+.5)*s, (py+.5)*s, s*.27, '#ffb84d');
+  sombra(px*s, py*s); explorador(px*s, py*s, s);
   ctx.restore();
   const luz = ctx.createRadialGradient(W/2,H/2,s*.5, W/2,H/2,s*CFG.raioLuz);
   luz.addColorStop(0,'#0000'); luz.addColorStop(.6,'#0008'); luz.addColorStop(1,'#000');
   ctx.fillStyle = luz; ctx.fillRect(0,0,W,H);
+}
+
+// Explorador com chapéu, mochila e lanterna
+let lado = 1;
+function explorador(x, y, s) {
+  const andando = p.x !== p.tx || p.y !== p.ty;
+  if (p.tx !== p.x) lado = p.tx > p.x ? 1 : -1;
+  const passo = andando ? Math.sin(p.t*Math.PI*2)*.07 : 0;
+  ctx.save();
+  ctx.translate(x+s*.5, y+s*.5); ctx.scale(lado*s, s);
+  const ret = (a,b,w,h,c) => { ctx.fillStyle = c; ctx.fillRect(a,b,w,h); };
+  const disco = (a,b,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a,b,r,0,7); ctx.fill(); };
+  ret(-.13, .15, .1, .2+passo, '#3b4a6b'); ret(.03, .15, .1, .2-passo, '#4a5c84');
+  ret(-.14, .33+passo, .13, .07, '#2a1c14'); ret(.02, .33-passo, .13, .07, '#2a1c14');
+  ret(-.25, -.08, .1, .22, '#6b4a2b');                                  // mochila
+  ret(-.16, -.1, .32, .27, '#c4552d'); ret(-.16, -.1, .09, .27, '#9c3f22'); // jaqueta e sombra
+  disco(0, -.2, .14, '#f0c29a'); disco(.07, -.2, .022, '#222');
+  ret(-.23, -.3, .46, .06, '#8a6a3a'); ret(-.13, -.43, .26, .14, '#a8844c'); // chapéu
+  ret(-.13, -.33, .26, .03, '#4a3420');
+  ret(.08, -.01, .18, .07, '#c4552d'); disco(.27, .03, .045, '#f0c29a');     // braço
+  disco(.34, .09, .12, '#ffd9664d'); ret(.3, .05, .08, .1, '#ffd966');       // lanterna
+  ctx.restore();
 }
 
 function redimensionar() {
@@ -163,6 +220,9 @@ function redimensionar() {
   ctx.setTransform(r,0,0,r,0,0);
 }
 addEventListener('resize', redimensionar); redimensionar();
+
+// o iPhone só libera o som depois de um toque completo
+for (const t of ['touchend','click','keydown']) addEventListener(t, ligarAudio);
 
 // Controle: toque e arraste em qualquer lugar da tela (ou setas no computador)
 addEventListener('pointerdown', ev => { if (estado !== 'jogando') return comecar(); origem = [ev.clientX, ev.clientY]; });
@@ -185,7 +245,7 @@ requestAnimationFrame(function quadro(agora) {
   hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
   requestAnimationFrame(quadro);
 });
-mostrar('Labirinto das Estátuas', 'Arraste o dedo para andar. Chegue ao quadrado verde.<br>A cada 15 segundos a luz apaga e as estátuas se movem.');
+mostrar('Labirinto das Estátuas', `Arraste o dedo para andar. Chegue ao quadrado verde.<br>A cada ${CFG.intervalo} segundos a luz apaga e as estátuas se movem.`);
 </script>
 </body>
 </html>
