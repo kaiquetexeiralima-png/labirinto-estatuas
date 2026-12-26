@@ -27,8 +27,10 @@ Uma etapa por vez; só avança depois de testar no celular.
 - [x] Janelas (2 a 4 por fase) que só o jogador atravessa, em 1,5 s
 - [x] Cenário muda a cada fase: cemitério, igreja, catacumba
 - [x] Susto na captura: a luz pisca duas vezes antes do rosto
+- [x] Rosto do susto esculpido em relevo, com luz e sombra calculadas
 
 ## Depois das etapas
+- Usar a mesma escultura em relevo nos anjos do labirinto e nas piscadas do susto: sugerido
 - Espelho para prender um anjo: em avaliação
 - Estrelas por fase (escapar, sem flash, tempo-alvo): sugerido
 
