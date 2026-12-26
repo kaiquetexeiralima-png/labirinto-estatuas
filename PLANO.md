@@ -28,9 +28,11 @@ Uma etapa por vez; só avança depois de testar no celular.
 - [x] Cenário muda a cada fase: cemitério, igreja, catacumba
 - [x] Susto na captura: a luz pisca duas vezes antes do rosto
 - [x] Rosto do susto esculpido em relevo, com luz e sombra calculadas
+- [x] Anjos do labirinto e das piscadas do susto na mesma escultura em relevo
+- [x] Personagem mais sombrio, visto de frente, de costas e de lado
+- [x] Clima: névoa no cemitério, velas tremulando na igreja, pó caindo no apagão da catacumba
 
 ## Depois das etapas
-- Usar a mesma escultura em relevo nos anjos do labirinto e nas piscadas do susto: sugerido
 - Espelho para prender um anjo: em avaliação
 - Estrelas por fase (escapar, sem flash, tempo-alvo): sugerido
 
