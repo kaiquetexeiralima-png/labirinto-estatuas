@@ -13,6 +13,8 @@
   #flash{position:fixed;right:18px;bottom:calc(24px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;border:0;font:700 14px Georgia,serif;color:#1a1208;background:#ffe9a8;box-shadow:0 0 20px #ffe9a888;touch-action:none}
   #flash:disabled{opacity:.25;box-shadow:none}
   #flash[hidden]{display:none}
+  #pausa{position:fixed;right:14px;top:calc(34px + env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;border:1px solid #fff5;background:#0008;color:#ddd;font:700 16px Georgia,serif}
+  #pausa[hidden]{display:none}
   #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#000c}
   #msg h1{margin:0 0 4px;font:700 34px Georgia,serif;letter-spacing:2px;color:#eae6da;text-shadow:0 0 18px #9a8cff88}
   #msg p{margin:8px 0;max-width:320px;line-height:1.4;color:#bdb8c9}
@@ -30,6 +32,7 @@
 <canvas id="c"></canvas>
 <div id="hud"></div>
 <button id="flash" hidden>FLASH</button>
+<button id="pausa" hidden aria-label="Pausar">II</button>
 <div id="msg"></div>
 <script>
 onerror = (m, f, linha) => { document.getElementById('hud').textContent = `Erro: ${m} (linha ${linha})`; };
@@ -98,7 +101,7 @@ function moverEstatuas(g, estatuas, px, py, passos) {
 let audio;
 function ligarAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
+  if (!AC || estado === 'pausa') return;
   // no iPhone, toca mesmo com a chave de silencioso ligada
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
   audio ||= new AC();
@@ -120,6 +123,15 @@ function ruido(quando, dur, tipo, freq, volume) {
   fonte.connect(filtro).connect(ganho).connect(audio.destination);
   fonte.start(t);
 }
+function somChave(vezes) {
+  if (!audio) return;
+  for (let i=0; i<vezes*2; i++) {
+    const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + i*.09;
+    o.frequency.value = 880 * (1 + i*.25);
+    v.gain.setValueAtTime(.25, t); v.gain.exponentialRampToValueAtTime(.001, t+.18);
+    o.connect(v).connect(audio.destination); o.start(t); o.stop(t+.2);
+  }
+}
 const somInterruptor = () => { ruido(0, .03, 'highpass', 2000, .8); ruido(.05, .05, 'bandpass', 900, .9); };
 function somPedra(dur) {
   for (let t=.15; t<dur-.5; t+=.6) {
@@ -130,9 +142,9 @@ function somPedra(dur) {
 
 const cv = document.getElementById('c');
 let ctx = cv.getContext('2d');
-const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash');
+const hud = document.getElementById('hud'), msg = document.getElementById('msg'), botaoFlash = document.getElementById('flash'), botaoPausa = document.getElementById('pausa');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
-let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null;
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0, apertado = false, flashes = 0, congelado = 0, dedo = null, chaves = [];
 
 function novaFase() {
   n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
@@ -143,6 +155,17 @@ function novaFase() {
   estatuas = [];
   for (let i=0; i<Math.min(1+fase, 8) && livres.length; i++)
     estatuas.push(livres.splice(Math.random()*livres.length|0, 1)[0]);
+  // 3 chaves bem espalhadas: longe do início, da saída e umas das outras
+  const vagas = [];
+  g.forEach((l,y) => l.forEach((v,x) => { if (!v) vagas.push({x,y}); }));
+  chaves = [];
+  const pontos = [{x:1,y:1}, {x:n-2,y:n-2}];
+  const folga = c => Math.min(...pontos.map(o => Math.abs(o.x-c.x) + Math.abs(o.y-c.y)));
+  while (chaves.length < 3) {
+    const amostra = Array.from({length:20}, () => vagas[Math.random()*vagas.length|0]);
+    const c = amostra.reduce((a,b) => folga(b) > folga(a) ? b : a);
+    if (folga(c)) { chaves.push(c); pontos.push(c); }
+  }
   relogio = CFG.intervalo; escuro = 0; dir = origem = null;
   apertado = false; flashes = 1; congelado = 0;
 }
@@ -156,7 +179,7 @@ function mostrar(titulo, texto, botao) {
 
 function telaInicial() {
   mostrar('LABIRINTO<br>DAS ESTÁTUAS',
-    `Arraste o dedo para andar e encontre a saída verde.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.`,
+    `Arraste o dedo para andar e pegue as 3 chaves para abrir a saída.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.<br>Com luz, dá para passar espremido, mas custa tempo. O flash vale 1 vez por fase.`,
     'Iniciar');
   msg.className = 'inicio';
   if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
@@ -178,6 +201,13 @@ function usarFlash() {
   if (escuro > 0) somInterruptor();
   flashes--; congelado = CFG.duracaoFlash; escuro = 0; passos = 0;
   ruido(0, .25, 'highpass', 1500, .8);
+}
+
+function pausar() {
+  if (estado !== 'jogando') return;
+  estado = 'pausa'; dir = origem = null; audio?.suspend();
+  mostrar('Pausado', `Fase ${fase}`, 'Continuar');
+  msg.querySelector('button').onclick = () => { estado = 'jogando'; msg.style.display = 'none'; };
 }
 
 function atualizar(dt) {
@@ -215,7 +245,10 @@ function atualizar(dt) {
     mostrar('VOCÊ FOI PEGO!', `Você chegou à fase ${fase}.`, 'Tentar de novo');
     msg.prepend(monstro()); msg.className = 'pego';
     somSusto(); navigator.vibrate?.(400);
-  } else if (p.x === n-2 && p.y === n-2) {
+  } else if (chaves.some(c => c.x === p.x && c.y === p.y)) {
+    chaves = chaves.filter(c => c.x !== p.x || c.y !== p.y);
+    somChave(chaves.length ? 1 : 2);
+  } else if (!chaves.length && p.x === n-2 && p.y === n-2) {
     estado = 'fim'; fase++;
     try { localStorage.setItem('fase', fase); } catch {}
     mostrar('Você escapou!', `Próxima: fase ${fase}.`, 'Continuar');
@@ -237,7 +270,14 @@ function desenhar() {
     if (g[y][x]) { ctx.fillStyle = '#7b748c'; ctx.fillRect(x*s, y*s, s+1, s*.18); }
     else if (g[y-1][x]) { ctx.fillStyle = '#0007'; ctx.fillRect(x*s, y*s, s+1, s*.25); }
   }
-  ctx.fillStyle = '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
+  ctx.fillStyle = chaves.length ? '#8c2f2f' : '#3ddc84'; ctx.fillRect((n-2+.15)*s, (n-2+.15)*s, s*.7, s*.7);
+  if (chaves.length) { ctx.fillStyle = '#1b0b0b'; ctx.beginPath(); ctx.arc((n-1.5)*s, (n-1.55)*s, s*.09, 0, 7); ctx.fill(); ctx.fillRect((n-1.54)*s, (n-1.55)*s, s*.08, s*.22); }
+  for (const c of chaves) {
+    ctx.save(); ctx.translate((c.x+.5)*s, (c.y+.5)*s); ctx.scale(s, s); ctx.rotate(-.6);
+    ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 12; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = .08;
+    ctx.stroke(new Path2D('M-.06 0a.11 .11 0 1 1 -.22 0a.11 .11 0 1 1 .22 0M-.06 0H.28M.18 0V.13M.27 0V.1'));
+    ctx.restore();
+  }
   const sombra = (x,y) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(x+s*.62, y+s*.8, s*.3, s*.13, 0, 0, 7); ctx.fill(); };
   const figuras = estatuas.map(e => [e.y, () => { sombra(e.x*s, e.y*s); anjo(e.x*s, e.y*s, s); }]);
   figuras.push([py, () => { sombra(px*s, py*s); explorador(px*s, py*s, s); }]);
@@ -345,6 +385,8 @@ addEventListener('resize', redimensionar); redimensionar();
 for (const t of ['touchend','click','keydown']) addEventListener(t, ligarAudio);
 
 // Controle: toque e arraste em qualquer lugar da tela (ou setas no computador)
+botaoPausa.addEventListener('click', pausar);
+addEventListener('visibilitychange', () => { if (document.hidden) pausar(); });
 botaoFlash.addEventListener('pointerdown', ev => { ev.stopPropagation(); usarFlash(); });
 addEventListener('pointerdown', ev => { if (estado === 'jogando') { origem = [ev.clientX, ev.clientY]; dedo = ev.pointerId; } });
 addEventListener('pointermove', ev => {
@@ -363,9 +405,10 @@ requestAnimationFrame(function quadro(agora) {
   const dt = Math.min((agora-antes)/1000, .05); antes = agora;
   if (estado === 'jogando') atualizar(dt);
   desenhar();
-  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
+  hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : congelado > 0 ? 'Flash! Estátuas congeladas' : apertado ? `Espremendo... apagão em ${Math.ceil(relogio)}s` : `Fase ${fase} · chaves ${3-chaves.length}/3 · apagão em ${Math.ceil(relogio)}s`;
   botaoFlash.hidden = estado !== 'jogando';
   botaoFlash.disabled = !flashes;
+  botaoPausa.hidden = estado !== 'jogando';
   requestAnimationFrame(quadro);
 });
 telaInicial();
