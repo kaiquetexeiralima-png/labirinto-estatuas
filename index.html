@@ -11,13 +11,21 @@
   canvas{display:block}
   #hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 0 4px #000}
   #msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#000c}
-  #msg h1{margin:0 0 12px;font-size:26px}
+  #msg h1{margin:0 0 4px;font:700 34px Georgia,serif;letter-spacing:2px;color:#eae6da;text-shadow:0 0 18px #9a8cff88}
+  #msg p{margin:8px 0;max-width:320px;line-height:1.4;color:#bdb8c9}
+  #msg canvas{width:200px;height:200px}
+  #msg button{margin-top:18px;padding:15px 52px;font:700 19px Georgia,serif;letter-spacing:3px;text-transform:uppercase;color:#1a1208;background:linear-gradient(#ffd58a,#d9932f);border:0;border-radius:40px;box-shadow:0 0 24px #ffb84d66,0 4px 0 #7a4f12}
+  #msg button:active{transform:translateY(3px);box-shadow:0 0 14px #ffb84d66,0 1px 0 #7a4f12}
+  #msg.inicio{background:radial-gradient(circle at 50% 32%,#2c2740,#07060b 68%)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"></div>
 <div id="msg"></div>
+<script>
+onerror = (m, f, linha) => { document.getElementById('hud').textContent = `Erro: ${m} (linha ${linha})`; };
+</script>
 <script>
 // Ajustes do jogo: mexa aqui para mudar a dificuldade
 const CFG = {
@@ -58,15 +66,15 @@ function distancias(g, x, y) {
   return d;
 }
 
-// Cada estátua anda em direção ao jogador, mas nunca termina a menos de 3 casas dele
+// Cada estátua anda em direção ao jogador; ao alcance dele, sempre vai direto
 function moverEstatuas(g, estatuas, px, py, passos) {
   const d = distancias(g, px, py);
   for (const e of estatuas) {
     for (let i=0; i<passos; i++) {
       let op = DIRS.map(([dx,dy]) => [e.x+dx, e.y+dy])
-        .filter(([a,b]) => !g[b][a] && d[b][a] >= 3 && !estatuas.some(o => o.x===a && o.y===b));
-      if (!op.length) break;
-      if (Math.random() < .75) op.sort((p,q) => d[p[1]][p[0]] - d[q[1]][q[0]]);
+        .filter(([a,b]) => !g[b][a] && !estatuas.some(o => o.x===a && o.y===b));
+      if (!op.length || !d[e.y][e.x]) break;
+      if (d[e.y][e.x] <= CFG.passosEstatua || Math.random() < .75) op.sort((p,q) => d[p[1]][p[0]] - d[q[1]][q[0]]);
       else op = [op[Math.random()*op.length|0]];
       [e.x, e.y] = op[0];
     }
@@ -107,10 +115,11 @@ function somPedra(dur) {
   }
 }
 
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const cv = document.getElementById('c');
+let ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), msg = document.getElementById('msg');
 let salvo = 1; try { salvo = +localStorage.getItem('fase') || 1; } catch {}
-let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null;
+let fase = salvo, g, n, p, estatuas, relogio, escuro, estado = 'menu', dir = null, origem = null, passos = 0, proximo = 0;
 
 function novaFase() {
   n = CFG.tamanhoInicial + Math.min(fase-1, 10)*2;
@@ -124,14 +133,29 @@ function novaFase() {
   relogio = CFG.intervalo; escuro = 0; dir = origem = null;
 }
 
-function mostrar(titulo, texto) {
-  msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><p>Toque para jogar</p>`;
+function mostrar(titulo, texto, botao) {
+  msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><button>${botao}</button>`;
   msg.style.display = 'flex';
+  msg.querySelector('button').onclick = comecar;
+}
+
+function telaInicial() {
+  mostrar('LABIRINTO<br>DAS ESTÁTUAS',
+    `Arraste o dedo para andar e encontre a saída verde.<br>A cada ${CFG.intervalo} segundos a luz apaga... e elas vêm atrás de você.`,
+    'Iniciar');
+  msg.className = 'inicio';
+  if (fase > 1) msg.insertAdjacentHTML('beforeend', `<p>Fase salva: ${fase}</p>`);
+  const capa = document.createElement('canvas'), tela = ctx;
+  capa.width = capa.height = 600;
+  ctx = capa.getContext('2d');
+  anjo(75, 90, 450);
+  ctx = tela;
+  msg.prepend(capa);
 }
 
 function comecar() {
   if (estado === 'jogando') return;
-  novaFase(); estado = 'jogando'; msg.style.display = 'none';
+  novaFase(); estado = 'jogando'; msg.style.display = 'none'; msg.className = '';
 }
 
 function atualizar(dt) {
@@ -139,8 +163,12 @@ function atualizar(dt) {
   else if ((relogio -= dt) <= 0) {
     escuro = CFG.apagao; relogio = CFG.intervalo;
     somInterruptor(); somPedra(CFG.apagao);
-    moverEstatuas(g, estatuas, p.tx, p.ty, CFG.passosEstatua);
+    passos = CFG.passosEstatua; proximo = 0;
     navigator.vibrate?.([80,60,200]);
+  }
+  if (escuro > 0 && passos > 0 && (proximo -= dt) <= 0) {
+    moverEstatuas(g, estatuas, p.tx, p.ty, 1);
+    passos--; proximo = CFG.apagao / CFG.passosEstatua;
   }
   if (p.x === p.tx && p.y === p.ty) {
     if (dir && !g[p.y+dir[1]][p.x+dir[0]]) { p.tx = p.x+dir[0]; p.ty = p.y+dir[1]; p.t = 0; }
@@ -151,12 +179,12 @@ function atualizar(dt) {
   }
   const [px,py] = posicao();
   if (estatuas.some(e => Math.hypot(e.x-px, e.y-py) < .7)) {
-    estado = 'fim';
-    mostrar('A estátua te pegou', `Você chegou à fase ${fase}.`);
+    estado = 'fim'; escuro = 0;
+    mostrar('A estátua te pegou', `Você chegou à fase ${fase}.`, 'Tentar de novo');
   } else if (p.x === n-2 && p.y === n-2) {
     estado = 'fim'; fase++;
     try { localStorage.setItem('fase', fase); } catch {}
-    mostrar('Você escapou!', `Próxima: fase ${fase}.`);
+    mostrar('Você escapou!', `Próxima: fase ${fase}.`, 'Continuar');
   }
 }
 
@@ -249,7 +277,7 @@ addEventListener('resize', redimensionar); redimensionar();
 for (const t of ['touchend','click','keydown']) addEventListener(t, ligarAudio);
 
 // Controle: toque e arraste em qualquer lugar da tela (ou setas no computador)
-addEventListener('pointerdown', ev => { if (estado !== 'jogando') return comecar(); origem = [ev.clientX, ev.clientY]; });
+addEventListener('pointerdown', ev => { if (estado === 'jogando') origem = [ev.clientX, ev.clientY]; });
 addEventListener('pointermove', ev => {
   if (!origem) return;
   const dx = ev.clientX-origem[0], dy = ev.clientY-origem[1];
@@ -258,7 +286,7 @@ addEventListener('pointermove', ev => {
 });
 for (const t of ['pointerup','pointercancel']) addEventListener(t, () => dir = origem = null);
 const TECLAS = {ArrowRight:[1,0], ArrowLeft:[-1,0], ArrowDown:[0,1], ArrowUp:[0,-1]};
-addEventListener('keydown', ev => { if (estado !== 'jogando') return comecar(); dir = TECLAS[ev.key] || dir; });
+addEventListener('keydown', ev => { dir = TECLAS[ev.key] || dir; });
 addEventListener('keyup', ev => { if (TECLAS[ev.key]) dir = null; });
 
 let antes = performance.now();
@@ -269,7 +297,7 @@ requestAnimationFrame(function quadro(agora) {
   hud.textContent = estado !== 'jogando' ? '' : escuro > 0 ? 'No escuro... elas estão se movendo' : `Fase ${fase} · apagão em ${Math.ceil(relogio)}s`;
   requestAnimationFrame(quadro);
 });
-mostrar('Labirinto das Estátuas', `Arraste o dedo para andar. Chegue ao quadrado verde.<br>A cada ${CFG.intervalo} segundos a luz apaga e as estátuas se movem.`);
+telaInicial();
 </script>
 </body>
 </html>
