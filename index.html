@@ -16,6 +16,10 @@
   #msg canvas{width:200px;height:200px}
   #msg button{margin-top:18px;padding:15px 52px;font:700 19px Georgia,serif;letter-spacing:3px;text-transform:uppercase;color:#1a1208;background:linear-gradient(#ffd58a,#d9932f);border:0;border-radius:40px;box-shadow:0 0 24px #ffb84d66,0 4px 0 #7a4f12}
   #msg button:active{transform:translateY(3px);box-shadow:0 0 14px #ffb84d66,0 1px 0 #7a4f12}
+  #msg.pego{background:radial-gradient(circle at 50% 38%,#3a0d0d,#000 70%)}
+  #msg.pego h1{color:#ff4b3a;text-shadow:0 0 20px #f00}
+  #msg canvas.susto{width:min(92vw,50vh);height:min(92vw,50vh);animation:avanco .45s ease-out}
+  @keyframes avanco{from{transform:scale(.15);opacity:0}70%{transform:scale(1.35)}to{transform:scale(1)}}
   #msg.inicio{background:radial-gradient(circle at 50% 32%,#2c2740,#07060b 68%)}
 </style>
 </head>
@@ -134,6 +138,7 @@ function novaFase() {
 }
 
 function mostrar(titulo, texto, botao) {
+  msg.className = '';
   msg.innerHTML = `<h1>${titulo}</h1><p>${texto}</p><button>${botao}</button>`;
   msg.style.display = 'flex';
   msg.querySelector('button').onclick = comecar;
@@ -180,7 +185,9 @@ function atualizar(dt) {
   const [px,py] = posicao();
   if (estatuas.some(e => Math.hypot(e.x-px, e.y-py) < .7)) {
     estado = 'fim'; escuro = 0;
-    mostrar('A estátua te pegou', `Você chegou à fase ${fase}.`, 'Tentar de novo');
+    mostrar('VOCÊ FOI PEGO!', `Você chegou à fase ${fase}.`, 'Tentar de novo');
+    msg.prepend(monstro()); msg.className = 'pego';
+    somSusto(); navigator.vibrate?.(400);
   } else if (p.x === n-2 && p.y === n-2) {
     estado = 'fim'; fase++;
     try { localStorage.setItem('fase', fase); } catch {}
@@ -254,15 +261,49 @@ function anjo(x, y, s) {
   }
   forma('M-.11 -.25Q0 -.31 .11 -.25L.09 -.06Q.07 .06 .13 .2Q.17 .31 .23 .36Q.08 .41 -.04 .37Q-.13 .41 -.2 .36Q-.09 .25 -.09 .08Q-.08 -.04 -.09 -.1Z', pedra); // vestido
   linha('M-.03 -.04Q-.07 .16 -.11 .35M.03 .02Q.01 .18 .06 .36M.06 .1Q.09 .26 .16 .35', '#8d8a83', .014);
-  linha('M.19 -.14V.36', '#aaa79f', .026); linha('M.15 .36H.23', '#aaa79f', .03); // haste
-  linha('M.1 -.21L.12 -.08L.19 -.09', '#d9d6ce', .05);
-  linha('M-.1 -.21L-.12 -.09L.05 -.14L-.01 -.25', '#56544f', .066);       // braço sobre o peito
-  linha('M-.1 -.21L-.12 -.09L.05 -.14L-.01 -.25', '#e4e1d9', .046);
   for (const [cx,cy,r] of [[0,-.405,.082],[-.068,-.37,.045],[.068,-.37,.045],[-.078,-.32,.036],[.078,-.32,.036]])
     forma(`M${cx-r} ${cy}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`, '#b9b6ae'); // cachos
   forma('M-.055 -.355a.055 .068 0 1 0 .11 0a.055 .068 0 1 0 -.11 0', '#e9e6de'); // rosto
-  linha('M-.032 -.355h.018M.014 -.355h.018', '#4a4844', .014);             // olhos baixos
+  for (const lado of [-1, 1]) {                                          // mãos cobrindo o rosto
+    ctx.save(); ctx.scale(lado, 1);
+    const braco = 'M.1 -.21L.14 -.1L.04 -.3';
+    linha(braco, '#56544f', .062); linha(braco, lado < 0 ? '#eceae2' : '#c9c6be', .043);
+    forma('M.004 -.3L.008 -.39Q.02 -.41 .028 -.385Q.042 -.402 .048 -.376Q.066 -.378 .062 -.35L.06 -.3Q.035 -.275 .004 -.3Z', '#e4e1d9');
+    linha('M.027 -.382L.028 -.34M.047 -.373L.045 -.34', '#8d8a83', .008);
+    ctx.restore();
+  }
   ctx.restore();
+}
+
+// Rosto de pedra que avança quando você é pego
+function monstro() {
+  const c = document.createElement('canvas'), m = c.getContext('2d');
+  c.width = c.height = 600; c.className = 'susto';
+  const forma = (d, cor) => { m.fillStyle = cor; m.fill(new Path2D(d)); };
+  const linha = (d, cor, w) => { m.strokeStyle = cor; m.lineWidth = w; m.lineCap = m.lineJoin = 'round'; m.stroke(new Path2D(d)); };
+  const pedra = m.createRadialGradient(270, 230, 30, 300, 300, 270);
+  pedra.addColorStop(0, '#c9ccc4'); pedra.addColorStop(.6, '#777d78'); pedra.addColorStop(1, '#2b302f');
+  forma('M300 60L372 20L385 90L470 70L440 160Q500 250 450 370Q420 500 300 570Q180 500 150 370Q100 250 160 160L130 70L215 90L228 20Z', pedra); // cabeça
+  forma('M178 215L285 265L265 300Q205 305 180 260ZM422 215L315 265L335 300Q395 305 420 260Z', '#050505'); // órbitas
+  m.shadowColor = '#ff2a00'; m.shadowBlur = 30;
+  forma('M214 262L258 277L222 285ZM386 262L342 277L378 285Z', '#ffb000');
+  m.shadowBlur = 0;
+  linha('M170 195L288 255M430 195L312 255', '#22272a', 18);                 // sobrancelhas
+  forma('M205 362Q300 320 395 362Q410 480 300 525Q190 480 205 362Z', '#0a0303'); // boca
+  forma('M218 362L238 425L252 352L270 385L285 345L300 380L315 345L330 385L348 352L362 425L382 362Q300 325 218 362ZM228 462L250 420L264 488L285 460L300 505L315 460L336 488L350 420L372 462Q340 520 300 525Q260 520 228 462Z', '#dcd8c4'); // presas
+  linha('M300 62L285 120L310 160L292 215M440 165L395 195L405 225M165 345L200 370L190 410L215 440M300 280L290 320L310 325', '#1d2120', 4); // rachaduras
+  for (const lado of [-1, 1]) {                                             // garras
+    m.save(); m.translate(300, 0); m.scale(lado, 1);
+    for (const d of ['M290 600Q250 520 205 470L175 395', 'M290 600L255 500L245 390', 'M295 600L298 490L290 400', 'M260 570L190 530L150 470']) {
+      linha(d, '#1b1f1e', 40); linha(d, '#8b918b', 30);
+    }
+    forma('M162 405L160 345L190 392ZM232 398L235 335L258 388ZM278 408L280 350L303 400ZM138 482L120 425L165 465Z', '#d8d4c0');
+    m.restore();
+  }
+  return c;
+}
+function somSusto() {
+  ruido(0, .9, 'bandpass', 1400, 1); ruido(0, .9, 'lowpass', 200, 1); ruido(.08, .5, 'highpass', 3000, .7);
 }
 
 function redimensionar() {
