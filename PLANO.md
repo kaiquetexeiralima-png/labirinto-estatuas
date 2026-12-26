@@ -15,7 +15,7 @@ Uma etapa por vez; só avança depois de testar no celular.
 
 ## Etapa 3: progresso
 - [x] Tempo e recorde por fase
-- [x] Anjo rápido e anjo de emboscada na saída
+- Anjo rápido e de emboscada (anéis coloridos): removidos, todas as estátuas são iguais
 - Portais: removidos (tiravam a escolha do jogador e quebravam o clima)
 - [x] Funcionar sem internet, como app
 
